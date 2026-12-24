@@ -95,6 +95,7 @@ test("release manifest follows the Action Worker release-build contract", () => 
     platform: "linux",
     arch: "x64",
     format: "oci",
+    product: "Baton",
   });
   assert.deepEqual(docker.assets, ["Baton-linux-x64.oci"]);
 });
