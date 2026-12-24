@@ -16,6 +16,7 @@
       "runner_profile": "linux-standard",
       "target": "x86_64-unknown-linux-gnu",
       "script": "scripts/build-desktop.mjs",
+      "acceptance_script": "scripts/accept-desktop.mjs",
       "setup_rust": false,
       "assets": ["Baton-desktop-linux-x64.tar.gz"],
       "attest_asset": "Baton-desktop-linux-x64.tar.gz"
@@ -25,6 +26,7 @@
       "runner_profile": "windows-build",
       "target": "x86_64-pc-windows-msvc",
       "script": "scripts/build-desktop.mjs",
+      "acceptance_script": "scripts/accept-desktop.mjs",
       "setup_rust": false,
       "assets": ["Baton-desktop-win-x64.zip"],
       "attest_asset": "Baton-desktop-win-x64.zip"

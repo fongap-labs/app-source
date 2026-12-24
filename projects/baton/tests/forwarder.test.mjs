@@ -394,6 +394,22 @@ test("Baton server proxies gateway POST requests through the configured upstream
     assert.equal(invalid.status, 400);
     assert.deepEqual(await invalid.json(), { error: "invalid_json" });
 
+    const crossSite = await fetch(`${baton.url}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", Origin: "http://evil.example" },
+      body: JSON.stringify(requestWithSecret().body),
+    });
+    assert.equal(crossSite.status, 403);
+    assert.deepEqual(await crossSite.json(), { error: "invalid_origin" });
+
+    const plain = await fetch(`${baton.url}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: JSON.stringify(requestWithSecret().body),
+    });
+    assert.equal(plain.status, 415);
+    assert.deepEqual(await plain.json(), { error: "unsupported_media_type" });
+
     const wrongMethod = await fetch(`${baton.url}/v1/chat/completions`);
     assert.equal(wrongMethod.status, 405);
     assert.equal(wrongMethod.headers.get("allow"), "POST");
