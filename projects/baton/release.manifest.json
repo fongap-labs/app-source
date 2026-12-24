@@ -39,7 +39,8 @@
         "type": "container",
         "platform": "linux",
         "arch": "x64",
-        "format": "oci"
+        "format": "oci",
+        "product": "Baton"
       },
       "assets": ["Baton-linux-x64.oci"],
       "attest_asset": "Baton-linux-x64.oci"
