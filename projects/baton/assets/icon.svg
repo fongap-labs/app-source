@@ -2,10 +2,9 @@
   <title id="baton-icon-title">Baton</title>
   <rect width="1024" height="1024" rx="232" fill="#2458CC"/>
   <g fill="none" stroke="#FFFFFF" stroke-width="64" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M512 852V160"/>
-    <path d="M512 356 368 196"/>
-    <path d="M512 356 656 196"/>
-    <path d="M512 592 210 326"/>
-    <path d="M512 592 814 326"/>
+    <path d="M512 856 L506 598"/>
+    <path d="M464 600 L208 328"/>
+    <path d="M550 592 L816 322"/>
+    <path d="M492 588 C486 462 508 312 606 182"/>
   </g>
 </svg>
