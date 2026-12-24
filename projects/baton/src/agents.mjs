@@ -8,7 +8,7 @@ export const AGENT_PROTOCOLS = Object.freeze(Object.keys(PROTOCOL_ENV));
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
-function normalizeLoopbackBaseUrl(value) {
+export function normalizeLoopbackBaseUrl(value) {
   if (typeof value !== "string" || value.trim() === "") {
     throw new TypeError("Gateway URL must be a non-empty string.");
   }
@@ -16,7 +16,7 @@ function normalizeLoopbackBaseUrl(value) {
   try {
     url = new URL(value);
   } catch {
-    throw new TypeError(`Gateway URL is invalid: ${value}.`);
+    throw new TypeError("Gateway URL is invalid.");
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new RangeError("Gateway URL must use http or https.");

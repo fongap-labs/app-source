@@ -225,7 +225,8 @@ export async function acceptDesktop({ target, version, outputDir }) {
   const launcherPath = `${spec.folder}/${spec.launcher}`;
   const serverPath = `${spec.folder}/src/server.mjs`;
   const clientPath = `${spec.folder}/src/client.mjs`;
-  for (const name of [packagePath, versionPath, iconPath, launcherPath, serverPath, clientPath]) {
+  const clientAppPath = `${spec.folder}/src/client-app.mjs`;
+  for (const name of [packagePath, versionPath, iconPath, launcherPath, serverPath, clientPath, clientAppPath]) {
     assert.ok(entries.has(name), `Desktop archive is missing ${name}.`);
   }
   const packageJson = JSON.parse(entries.get(packagePath).data.toString("utf8"));

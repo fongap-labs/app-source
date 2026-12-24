@@ -130,6 +130,7 @@ test("desktop build CLI produces real Linux tar.gz and Windows zip archives", ()
       "Baton-desktop-linux-x64/assets/icon.svg",
       "Baton-desktop-linux-x64/src/server.mjs",
       "Baton-desktop-linux-x64/src/client.mjs",
+      "Baton-desktop-linux-x64/src/client-app.mjs",
       "Baton-desktop-linux-x64/bin/baton",
     ]) {
       assert.ok(tarEntries.has(required), `missing ${required}`);
