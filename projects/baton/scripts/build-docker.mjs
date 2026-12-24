@@ -51,11 +51,23 @@ export function buildDocker({ target, version, outputDir, spawn = spawnSync }) {
   }
   mkdirSync(outputDir, { recursive: true });
   const assetPath = join(outputDir, ASSET_NAME);
+  const builder = `baton-release-${process.pid}`;
+  const create = spawn(
+    "docker",
+    ["buildx", "create", "--name", builder, "--driver", "docker-container", "--use"],
+    { encoding: "utf8", stdio: "pipe" }
+  );
+  if (create.error || create.status !== 0) {
+    const detail = create.error?.message ?? ((create.stderr || "").trim() || `exit code ${create.status}`);
+    throw new Error(`Docker Buildx builder creation failed: ${detail}`);
+  }
   const result = spawn(
     "docker",
     [
       "buildx",
       "build",
+      "--builder",
+      builder,
       "--platform",
       "linux/amd64",
       "--provenance=false",
