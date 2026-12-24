@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { inflateRawSync, gunzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
@@ -30,7 +30,7 @@ function validateEntryName(name, folder) {
   );
 }
 
-function readTarEntries(archive, folder) {
+export function readTarEntries(archive, folder) {
   const tar = gunzipSync(archive);
   const entries = new Map();
   let offset = 0;
@@ -43,21 +43,23 @@ function readTarEntries(archive, folder) {
     checksumHeader.fill(0x20, 148, 156);
     const checksum = checksumHeader.reduce((total, byte) => total + byte, 0);
     const type = header[156];
+    const mode = Number.parseInt(header.subarray(100, 108).toString("ascii").replace(/\0.*$/, "").trim(), 8);
     const size = Number.parseInt(header.subarray(124, 136).toString("ascii").replace(/\0.*$/, "").trim(), 8);
     const bodyStart = offset + 512;
     assert.equal(checksum, expectedChecksum, "Desktop tar archive checksum is invalid.");
     assert.ok(type === 0 || type === 48, "Desktop tar archive contains a non-file entry.");
+    assert.ok(Number.isSafeInteger(mode) && mode >= 0, "Desktop tar archive entry mode is invalid.");
     assert.ok(Number.isSafeInteger(size) && size >= 0 && bodyStart + size <= tar.length, "Desktop tar archive entry is invalid.");
     validateEntryName(name, folder);
     assert.ok(!entries.has(name), "Desktop archive contains duplicate entries.");
-    entries.set(name, Buffer.from(tar.subarray(bodyStart, bodyStart + size)));
+    entries.set(name, { data: Buffer.from(tar.subarray(bodyStart, bodyStart + size)), mode });
     offset = bodyStart + Math.ceil(size / 512) * 512;
   }
   assert.ok(entries.size > 0, "Desktop tar archive is empty.");
   return entries;
 }
 
-function readZipEntries(archive, folder) {
+export function readZipEntries(archive, folder) {
   let endOffset = -1;
   for (let offset = archive.length - 22; offset >= Math.max(0, archive.length - 65557); offset -= 1) {
     if (archive.readUInt32LE(offset) === 0x06054b50) {
@@ -69,6 +71,7 @@ function readZipEntries(archive, folder) {
   const entryCount = archive.readUInt16LE(endOffset + 10);
   let cursor = archive.readUInt32LE(endOffset + 16);
   const entries = new Map();
+  const windowsNames = new Set();
   for (let index = 0; index < entryCount; index += 1) {
     assert.equal(archive.readUInt32LE(cursor), 0x02014b50, "Desktop zip archive directory is invalid.");
     const flags = archive.readUInt16LE(cursor + 8);
@@ -87,6 +90,20 @@ function readZipEntries(archive, folder) {
     assert.ok(method === 0 || method === 8, "Desktop zip compression method is unsupported.");
     assert.ok(mode === 0 || mode === 0x8000, "Desktop zip contains a non-file entry.");
     validateEntryName(name, folder);
+    const windowsName = name.toLowerCase();
+    assert.ok(!windowsNames.has(windowsName), "Desktop zip contains Windows path case collisions.");
+    const segments = windowsName.split("/");
+    for (let segment = 1; segment < segments.length; segment += 1) {
+      assert.ok(
+        !windowsNames.has(segments.slice(0, segment).join("/")),
+        "Desktop zip contains Windows file and directory path collisions."
+      );
+    }
+    assert.ok(
+      ![...windowsNames].some((existing) => existing.startsWith(`${windowsName}/`)),
+      "Desktop zip contains Windows file and directory path collisions."
+    );
+    windowsNames.add(windowsName);
     assert.ok(!entries.has(name), "Desktop archive contains duplicate entries.");
     assert.equal(archive.readUInt32LE(localOffset), 0x04034b50, "Desktop zip local entry is invalid.");
     const localNameLength = archive.readUInt16LE(localOffset + 26);
@@ -98,7 +115,7 @@ function readZipEntries(archive, folder) {
     const body = method === 8 ? inflateRawSync(compressed) : Buffer.from(compressed);
     assert.equal(body.length, uncompressedSize, "Desktop zip entry size is invalid.");
     assert.equal(crc32(body), expectedCrc, "Desktop zip entry checksum is invalid.");
-    entries.set(name, body);
+    entries.set(name, { data: body, mode: 0o644 });
     cursor += 46 + nameLength + extraLength + commentLength;
   }
   assert.ok(entries.size > 0, "Desktop zip archive is empty.");
@@ -154,7 +171,7 @@ async function checkServer(target, launcherPath, workingDirectory) {
   };
   const child =
     target === "x86_64-unknown-linux-gnu"
-      ? spawn("sh", [launcherPath, "--port", "0"], options)
+      ? spawn(launcherPath, ["--port", "0"], options)
       : spawn(inherited.ComSpec ?? "cmd.exe", ["/d", "/c", `call "${launcherPath}" --port 0`], {
           ...options,
           windowsVerbatimArguments: true,
@@ -211,15 +228,18 @@ export async function acceptDesktop({ target, version, outputDir }) {
   for (const name of [packagePath, versionPath, iconPath, launcherPath, serverPath, clientPath]) {
     assert.ok(entries.has(name), `Desktop archive is missing ${name}.`);
   }
-  const packageJson = JSON.parse(entries.get(packagePath).toString("utf8"));
+  const packageJson = JSON.parse(entries.get(packagePath).data.toString("utf8"));
   assert.equal(packageJson.name, "@fongap-labs/baton", "Desktop package identity is invalid.");
   assert.equal(packageJson.version, version, "Desktop package version is invalid.");
-  assert.equal(entries.get(versionPath).toString("utf8"), `${version}\n`, "Desktop version file is invalid.");
-  const launcher = entries.get(launcherPath).toString("utf8").replaceAll("\\", "/");
+  assert.equal(entries.get(versionPath).data.toString("utf8"), `${version}\n`, "Desktop version file is invalid.");
+  if (target === "x86_64-unknown-linux-gnu") {
+    assert.notEqual(entries.get(launcherPath).mode & 0o111, 0, "Linux desktop launcher is not executable.");
+  }
+  const launcher = entries.get(launcherPath).data.toString("utf8").replaceAll("\\", "/");
   assert.ok(launcher.includes("src/server.mjs"), "Desktop launcher does not point to the packaged server.");
   const extractedRoot = mkdtempSync(join(outputDir, ".baton-desktop-acceptance-"));
   try {
-    for (const [name, body] of entries) {
+    for (const [name, entry] of entries) {
       const relativeName = name.slice(spec.folder.length + 1);
       const destination = resolve(extractedRoot, spec.folder, relativeName);
       const root = resolve(extractedRoot, spec.folder);
@@ -231,7 +251,8 @@ export async function acceptDesktop({ target, version, outputDir }) {
         "Desktop archive path escaped its extraction root."
       );
       mkdirSync(dirname(destination), { recursive: true });
-      writeFileSync(destination, body);
+      writeFileSync(destination, entry.data);
+      if (target === "x86_64-unknown-linux-gnu") chmodSync(destination, entry.mode & 0o777);
     }
     await checkServer(target, join(extractedRoot, launcherPath), join(extractedRoot, spec.folder));
   } finally {

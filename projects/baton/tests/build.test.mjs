@@ -5,7 +5,9 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, inflateRawSync } from "node:zlib";
+import { createZip } from "../scripts/archive.mjs";
 import { parseDockerBuildArgs, buildDocker } from "../scripts/build-docker.mjs";
+import { readTarEntries as readDesktopTarEntries, readZipEntries as readDesktopZipEntries } from "../scripts/accept-desktop.mjs";
 import { parseDesktopBuildArgs } from "../scripts/build-desktop.mjs";
 
 const productRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -330,6 +332,42 @@ test("desktop release acceptance validates and launches the target platform arch
     assert.equal(acceptance.status, 0, acceptance.stderr);
     assert.match(acceptance.stdout, /Desktop acceptance passed/);
   });
+});
+
+test("desktop Windows archive acceptance rejects case-insensitive path collisions", () => {
+  const archive = createZip([
+    { name: "Baton-desktop-win-x64/src/client.mjs", data: "first" },
+    { name: "Baton-desktop-win-x64/src/CLIENT.mjs", data: "second" },
+  ]);
+  assert.throws(
+    () => readDesktopZipEntries(archive, "Baton-desktop-win-x64"),
+    /Windows path case collisions/
+  );
+});
+
+test("desktop Linux archive acceptance requires an executable launcher mode", () => {
+  const outputDir = mkdtempSync(join(productRoot, ".tmp-build-"));
+  try {
+    const build = spawnSync(
+      process.execPath,
+      [
+        join(productRoot, "scripts", "build-desktop.mjs"),
+        "--target",
+        "x86_64-unknown-linux-gnu",
+        "--version",
+        "1.2.3",
+        "--output-dir",
+        outputDir,
+      ],
+      { encoding: "utf8" }
+    );
+    assert.equal(build.status, 0, build.stderr);
+    const archive = readFileSync(join(outputDir, "Baton-desktop-linux-x64.tar.gz"));
+    const entries = readDesktopTarEntries(archive, "Baton-desktop-linux-x64");
+    assert.notEqual(entries.get("Baton-desktop-linux-x64/bin/baton").mode & 0o111, 0);
+  } finally {
+    rmSync(outputDir, { recursive: true, force: true });
+  }
 });
 
 test("Dockerfile runs the Baton server as a non-root user", () => {
