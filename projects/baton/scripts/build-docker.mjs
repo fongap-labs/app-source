@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -50,7 +50,9 @@ export function buildDocker({ target, version, outputDir, spawn = spawnSync }) {
     throw new Error("Dockerfile is missing from the product root.");
   }
   mkdirSync(outputDir, { recursive: true });
-  const assetPath = join(outputDir, ASSET_NAME);
+  const stagingDir = join(outputDir, ".packaging");
+  mkdirSync(stagingDir, { recursive: true });
+  const assetPath = join(stagingDir, ASSET_NAME);
   const builder = `baton-release-${process.pid}`;
   const create = spawn(
     "docker",
@@ -91,6 +93,10 @@ export function buildDocker({ target, version, outputDir, spawn = spawnSync }) {
     if (!existsSync(assetPath) || statSync(assetPath).size === 0) {
       throw new Error("Docker build did not produce a non-empty OCI archive.");
     }
+    writeFileSync(
+      join(stagingDir, "recipe.json"),
+      JSON.stringify({ input: ASSET_NAME, output: ASSET_NAME })
+    );
     return Object.freeze({ asset: ASSET_NAME, path: assetPath, bytes: statSync(assetPath).size });
   } catch (error) {
     buildError = error;
