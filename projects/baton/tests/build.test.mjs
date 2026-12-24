@@ -89,6 +89,9 @@ test("release manifest follows the Action Worker release-build contract", () => 
     manifest.builds.map((build) => build.id),
     ["desktop-linux-x64", "desktop-windows-x64", "docker-linux-x64"]
   );
+  assert.equal(manifest.builds[0].acceptance_script, "scripts/accept-desktop.mjs");
+  assert.equal(manifest.builds[1].acceptance_script, "scripts/accept-desktop.mjs");
+  assert.ok(existsSync(join(productRoot, manifest.builds[0].acceptance_script)));
   const docker = manifest.builds.find((build) => build.id === "docker-linux-x64");
   assert.deepEqual(docker.packaging, {
     type: "container",
@@ -291,6 +294,41 @@ test("docker build script invokes buildx for OCI output and reports missing Dock
         }),
       /Docker Buildx builder cleanup failed: cleanup process failed/
     );
+  });
+});
+
+test("desktop release acceptance validates and launches the target platform archive", () => {
+  withTempDir((outputDir) => {
+    const target = process.platform === "win32" ? "x86_64-pc-windows-msvc" : "x86_64-unknown-linux-gnu";
+    const build = spawnSync(
+      process.execPath,
+      [
+        join(productRoot, "scripts", "build-desktop.mjs"),
+        "--target",
+        target,
+        "--version",
+        "1.2.3",
+        "--output-dir",
+        outputDir,
+      ],
+      { encoding: "utf8" }
+    );
+    assert.equal(build.status, 0, build.stderr);
+    const acceptance = spawnSync(
+      process.execPath,
+      [
+        join(productRoot, "scripts", "accept-desktop.mjs"),
+        "--target",
+        target,
+        "--version",
+        "1.2.3",
+        "--output-dir",
+        outputDir,
+      ],
+      { encoding: "utf8", timeout: 30000 }
+    );
+    assert.equal(acceptance.status, 0, acceptance.stderr);
+    assert.match(acceptance.stdout, /Desktop acceptance passed/);
   });
 });
 
