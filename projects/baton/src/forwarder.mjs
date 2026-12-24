@@ -141,30 +141,31 @@ export async function forwardGatewayRequest({
         signal: controller.signal,
         redirect: "manual",
       });
+      if (response.status === 429 || response.status >= 500) {
+        attempts.push({ provider: providerId, outcome: `status-${response.status}` });
+        await response.body?.cancel().catch(() => {});
+        continue;
+      }
+      const contentType = response.headers.get("content-type") ?? "application/json";
+      const raw = await response.text();
+      const parsed = parseBody(raw, contentType);
+      const body = masker === undefined ? parsed : masker.unmaskValue(parsed);
+      return Object.freeze({
+        status: response.status,
+        decision: "forwarded",
+        provider: providerId,
+        path: routed.path,
+        contentType,
+        body,
+        attempts: Object.freeze(attempts.map((attempt) => Object.freeze(attempt))),
+      });
     } catch (error) {
-      clearTimeout(timer);
       const timedOut = error?.name === "AbortError";
       attempts.push({ provider: providerId, outcome: timedOut ? "timeout" : "network-error" });
       continue;
+    } finally {
+      clearTimeout(timer);
     }
-    clearTimeout(timer);
-    if (response.status === 429 || response.status >= 500) {
-      attempts.push({ provider: providerId, outcome: `status-${response.status}` });
-      continue;
-    }
-    const contentType = response.headers.get("content-type") ?? "application/json";
-    const raw = await response.text();
-    const parsed = parseBody(raw, contentType);
-    const body = masker === undefined ? parsed : masker.unmaskValue(parsed);
-    return Object.freeze({
-      status: response.status,
-      decision: "forwarded",
-      provider: providerId,
-      path: routed.path,
-      contentType,
-      body,
-      attempts: Object.freeze(attempts.map((attempt) => Object.freeze(attempt))),
-    });
   }
   return rejected(502, "upstream-unavailable", "No configured upstream succeeded.", attempts);
 }

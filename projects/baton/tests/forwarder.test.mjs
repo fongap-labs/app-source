@@ -235,6 +235,76 @@ test("returns upstream 4xx responses without retrying fallback providers", async
   }
 });
 
+test("keeps the upstream timeout active until the response body is complete", async () => {
+  const partial = await startServer(async (_request, response) => {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.flushHeaders();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    if (!response.destroyed) {
+      response.end(JSON.stringify({ late: true }));
+    }
+  });
+  const healthy = await startServer((_request, response) => {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ ok: true }));
+  });
+  try {
+    const result = await forwardGatewayRequest({
+      request: requestWithSecret(),
+      member,
+      plans,
+      providers: [
+        { id: "partial", models: ["claude-sonnet"], priority: 1, weight: 1 },
+        { id: "healthy", models: ["claude-sonnet"], priority: 2, weight: 1 },
+      ],
+      upstreams: {
+        partial: { baseUrl: partial.url, timeoutMs: 30 },
+        healthy: { baseUrl: healthy.url },
+      },
+    });
+    assert.equal(result.status, 200);
+    assert.equal(result.provider, "healthy");
+    assert.deepEqual(result.body, { ok: true });
+    assert.deepEqual(result.attempts, [{ provider: "partial", outcome: "timeout" }]);
+  } finally {
+    await Promise.all([partial.close(), healthy.close()]);
+  }
+});
+
+test("fails over when the upstream connection drops while reading the response body", async () => {
+  const interrupted = await startServer((_request, response) => {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.flushHeaders();
+    response.write('{"partial":');
+    response.destroy();
+  });
+  const healthy = await startServer((_request, response) => {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ ok: true }));
+  });
+  try {
+    const result = await forwardGatewayRequest({
+      request: requestWithSecret(),
+      member,
+      plans,
+      providers: [
+        { id: "interrupted", models: ["claude-sonnet"], priority: 1, weight: 1 },
+        { id: "healthy", models: ["claude-sonnet"], priority: 2, weight: 1 },
+      ],
+      upstreams: {
+        interrupted: { baseUrl: interrupted.url, timeoutMs: 500 },
+        healthy: { baseUrl: healthy.url },
+      },
+    });
+    assert.equal(result.status, 200);
+    assert.equal(result.provider, "healthy");
+    assert.deepEqual(result.body, { ok: true });
+    assert.deepEqual(result.attempts, [{ provider: "interrupted", outcome: "network-error" }]);
+  } finally {
+    await Promise.all([interrupted.close(), healthy.close()]);
+  }
+});
+
 test("upstream definitions reject invalid URLs, headers and timeouts", () => {
   assert.deepEqual(defineUpstream({ baseUrl: "https://api.example.test/" }), {
     baseUrl: "https://api.example.test",
