@@ -214,7 +214,6 @@ test("docker build script invokes buildx for OCI output and reports missing Dock
       "--driver",
       "docker-container",
     ]);
-    assert.ok(calls[0].args.includes("--use"));
     assert.deepEqual(calls[1].args.slice(0, 5), ["buildx", "build", "--builder", calls[0].args[3], "--platform"]);
     assert.ok(calls[1].args.includes("linux/amd64"));
     assert.ok(calls[1].args.includes("BATON_VERSION=1.2.3"));

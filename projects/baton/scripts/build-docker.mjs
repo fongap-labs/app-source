@@ -54,7 +54,7 @@ export function buildDocker({ target, version, outputDir, spawn = spawnSync }) {
   const builder = `baton-release-${process.pid}`;
   const create = spawn(
     "docker",
-    ["buildx", "create", "--name", builder, "--driver", "docker-container", "--use"],
+    ["buildx", "create", "--name", builder, "--driver", "docker-container"],
     { encoding: "utf8", stdio: "pipe" }
   );
   if (create.error || create.status !== 0) {
