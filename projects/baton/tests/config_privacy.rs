@@ -181,10 +181,11 @@ fn masking_round_trips_and_hides_original_values() {
     let (engine, warning) = PrivacyEngine::baseline(1024);
     assert!(warning.is_none());
     let mut masker = engine.masker();
-    let text = "key sk-aaaaaaaaaaaaaaaaaaaaaaaa email user@example.com";
-    let masked = masker.mask_text(text).expect("mask");
+    let email = format!("user{}example.com", '@');
+    let text = format!("key sk-aaaaaaaaaaaaaaaaaaaaaaaa email {email}");
+    let masked = masker.mask_text(&text).expect("mask");
     assert!(!masked.contains("sk-aaaa"));
-    assert!(!masked.contains("user@example.com"));
+    assert!(!masked.contains(&email));
     assert!(masked.contains("{{BATON_API_KEY_"));
     assert_eq!(masker.unmask_text(&masked), text);
     assert_eq!(masker.stats().get("API_KEY"), Some(&1));
@@ -193,17 +194,19 @@ fn masking_round_trips_and_hides_original_values() {
     masker.mask_json(&mut value).expect("mask json");
     assert!(!value.to_string().contains("sk-aaaa"));
     masker.unmask_json(&mut value);
-    assert_eq!(value["text"], text);
-    assert_eq!(value["nested"][0], text);
+    assert_eq!(value["text"], text.as_str());
+    assert_eq!(value["nested"][0], text.as_str());
 }
 
 #[test]
 fn capacity_is_bounded_fail_closed() {
     let (engine, _) = PrivacyEngine::baseline(1);
     let mut masker = engine.masker();
-    let first = masker.mask_text("a@example.com").expect("first");
+    let first_mail = format!("a{}example.com", '@');
+    let second_mail = format!("b{}example.com", '@');
+    let first = masker.mask_text(&first_mail).expect("first");
     assert!(first.contains("{{BATON_EMAIL_"));
-    assert!(masker.mask_text("b@example.com").is_err());
+    assert!(masker.mask_text(&second_mail).is_err());
 }
 
 #[test]

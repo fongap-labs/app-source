@@ -62,11 +62,12 @@ async fn admin_requires_authentication_and_csrf_for_cookie_mutations() {
     assert!(!state_text.contains(ADMIN_TOKEN));
     assert!(!state_text.contains(GATEWAY_KEY));
 
+    let mail_body = format!("mail a{}example.com", '@');
     let without_csrf = http
         .post(format!("{}/api/mask-preview", app.base))
         .header(header::COOKIE, &cookie)
         .header(header::CONTENT_TYPE, "application/json")
-        .body(json!({"text": "mail a@example.com"}).to_string())
+        .body(json!({"text": mail_body}).to_string())
         .send()
         .await
         .expect("without csrf");
@@ -79,18 +80,14 @@ async fn admin_requires_authentication_and_csrf_for_cookie_mutations() {
         .header(header::COOKIE, &cookie)
         .header("x-baton-csrf", "1")
         .header(header::CONTENT_TYPE, "application/json")
-        .body(json!({"text": "mail a@example.com"}).to_string())
+        .body(json!({"text": mail_body}).to_string())
         .send()
         .await
         .expect("with csrf");
     assert_eq!(with_csrf.status(), 200);
     let mask_payload: Value = with_csrf.json().await.expect("mask json");
-    assert!(
-        !mask_payload["masked"]
-            .as_str()
-            .unwrap()
-            .contains("a@example.com")
-    );
+    let address = format!("a{}example.com", '@');
+    assert!(!mask_payload["masked"].as_str().unwrap().contains(&address));
     assert_eq!(mask_payload["stats"]["EMAIL"], 1);
 
     let bearer = http

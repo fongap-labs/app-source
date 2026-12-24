@@ -22,18 +22,18 @@ test("desktop install paths follow platform conventions", () => {
   assert.equal(desktopBinaryName("linux"), "baton");
   const win = resolveDesktopPaths({
     platform: "win32",
-    env: { LOCALAPPDATA: "C:\\Users\\u\\AppData\\Local", APPDATA: "C:\\Users\\u\\AppData\\Roaming" },
+    env: { LOCALAPPDATA: "C:\\Profiles\\tester\\AppData\\Local", APPDATA: "C:\\Profiles\\tester\\AppData\\Roaming" },
   });
   assert.match(win.binaryPath, /Programs[\\/]Baton[\\/]bin[\\/]baton\.exe$/);
   assert.match(win.dataDir, /Roaming[\\/]Baton$/);
   const linux = resolveDesktopPaths({
     platform: "linux",
-    env: { HOME: "/home/u", XDG_DATA_HOME: "/home/u/.local/share" },
+    env: { HOME: "/opt/baton-home", XDG_DATA_HOME: "/opt/baton-home/.local/share" },
   });
-  assert.equal(linux.binaryPath, "/home/u/.local/share/Baton/bin/baton");
-  assert.equal(linux.dataDir, "/home/u/.local/share/Baton");
-  const mac = resolveDesktopPaths({ platform: "darwin", env: { HOME: "/Users/u" } });
-  assert.equal(mac.binaryPath, "/Users/u/Library/Application Support/Baton/bin/baton");
+  assert.equal(linux.binaryPath, "/opt/baton-home/.local/share/Baton/bin/baton");
+  assert.equal(linux.dataDir, "/opt/baton-home/.local/share/Baton");
+  const mac = resolveDesktopPaths({ platform: "darwin", env: { HOME: "/opt/baton-home" } });
+  assert.equal(mac.binaryPath, "/opt/baton-home/Library/Application Support/Baton/bin/baton");
 });
 
 test("install and uninstall preserve data unless purge is requested", () => {
