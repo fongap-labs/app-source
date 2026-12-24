@@ -26,4 +26,6 @@ P7 Agent 接入切片：Agent 连接配置（`src/agents.mjs`）——为 OpenAI
 
 P8 极简客户端 UI 切片：客户端 HTML 渲染（`src/client.mjs`）——使用品牌 Token 生成全部色值/间距/字号 CSS 变量，复用中英文词典渲染图标、导航、状态与语言切换，转义网关地址并校验状态。
 
+P9 本地服务切片：回环 HTTP 服务（`src/server.mjs`）——提供 `/` 中英文客户端页面、`/icon.svg`、`/healthz`，仅监听回环主机，带 CSP 等安全响应头；CLI 通过 `--port` 或 `BATON_PORT` 配置端口。
+
 `release.manifest.json` 将在首个真实 Desktop/Docker 构建切片按 Action Worker 发布合同补充。
