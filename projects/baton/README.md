@@ -4,6 +4,7 @@ Baton 是 `fongap-labs/app-source` 中的智能 AI 权益网关产品，位于 `
 
 - 形态：Desktop、Docker
 - 语言：中文 / English
+- 品牌色：`#2458CC`（Token 见 `src/tokens.mjs`，应用图标见 `assets/icon.svg`）
 - 核心能力：会员权益、API 网关、智能分流、Agent 接入、会话脱敏、极简客户端 UI
 - 上游：[yetone/magpie](https://github.com/yetone/magpie)（MIT），复用其成熟模块，不重复开发已有能力
 
@@ -14,5 +15,7 @@ P1 产品基础切片：会员权益解析（`src/entitlements.mjs`）与产品 
 P2 智能分流切片：确定性路由决策（`src/routing.mjs`）——校验 `smart-routing` 权益，按优先级、健康状态、权重与 ID 排序候选，过滤禁用、下线、配额耗尽及不支持所请求模型的 provider。
 
 P3 会话脱敏切片：可逆占位符掩码（`src/masking.mjs`）——掩码 API Key、Bearer、私钥、GitHub/AWS/Google/Slack/npm Token 与邮箱，同会话一致占位，响应还原且不修改输入。
+
+P4 品牌切片：品牌 Token（`src/tokens.mjs`，品牌色 `#2458CC`）与应用图标（`assets/icon.svg`）。
 
 `release.manifest.json` 将在首个真实 Desktop/Docker 构建切片按 Action Worker 发布合同补充。
