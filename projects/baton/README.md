@@ -24,4 +24,6 @@ P6 中英文切片：国际化词典（`src/i18n.mjs`）——支持 `zh-CN` 与
 
 P7 Agent 接入切片：Agent 连接配置（`src/agents.mjs`）——为 OpenAI / Anthropic / Gemini 兼容客户端生成环境变量，仅允许回环网关地址、拒绝内嵌凭据与非根路径、校验本地占位 Key。
 
+P8 极简客户端 UI 切片：客户端 HTML 渲染（`src/client.mjs`）——使用品牌 Token 生成全部色值/间距/字号 CSS 变量，复用中英文词典渲染图标、导航、状态与语言切换，转义网关地址并校验状态。
+
 `release.manifest.json` 将在首个真实 Desktop/Docker 构建切片按 Action Worker 发布合同补充。
