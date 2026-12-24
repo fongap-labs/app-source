@@ -204,7 +204,7 @@ test("docker build script invokes buildx for OCI output and reports missing Dock
     });
     assert.equal(result.asset, "Baton-linux-x64.oci");
     assert.equal(result.bytes, "oci-archive".length);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 3);
     assert.ok(calls.every((call) => call.command === "docker"));
     assert.deepEqual(calls[0].args.slice(0, 6), [
       "buildx",
@@ -218,6 +218,7 @@ test("docker build script invokes buildx for OCI output and reports missing Dock
     assert.ok(calls[1].args.includes("linux/amd64"));
     assert.ok(calls[1].args.includes("BATON_VERSION=1.2.3"));
     assert.ok(calls[1].args.some((argument) => argument.endsWith("Dockerfile")));
+    assert.deepEqual(calls[2].args, ["buildx", "rm", "--force", calls[0].args[3]]);
 
     assert.throws(
       () =>
@@ -229,19 +230,25 @@ test("docker build script invokes buildx for OCI output and reports missing Dock
         }),
       /Docker Buildx builder creation failed: spawn docker ENOENT/
     );
+    const failedBuildCalls = [];
     assert.throws(
       () =>
         buildDocker({
           target: "x86_64-unknown-linux-gnu",
           version: "1.2.3",
           outputDir,
-          spawn: (_command, args) =>
-            args[1] === "create"
+          spawn: (_command, args) => {
+            failedBuildCalls.push(args);
+            return args[1] === "create"
               ? { status: 0, stdout: "", stderr: "" }
-              : { status: 1, stdout: "", stderr: "buildx unavailable" },
+              : args[1] === "build"
+                ? { status: 1, stdout: "", stderr: "buildx unavailable" }
+                : { status: 0, stdout: "", stderr: "" };
+          },
         }),
       /Docker buildx failed: buildx unavailable/
     );
+    assert.deepEqual(failedBuildCalls[2], ["buildx", "rm", "--force", failedBuildCalls[0][3]]);
   });
 });
 

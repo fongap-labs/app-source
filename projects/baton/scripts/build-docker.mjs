@@ -61,35 +61,52 @@ export function buildDocker({ target, version, outputDir, spawn = spawnSync }) {
     const detail = create.error?.message ?? ((create.stderr || "").trim() || `exit code ${create.status}`);
     throw new Error(`Docker Buildx builder creation failed: ${detail}`);
   }
-  const result = spawn(
-    "docker",
-    [
-      "buildx",
-      "build",
-      "--builder",
-      builder,
-      "--platform",
-      "linux/amd64",
-      "--provenance=false",
-      "--sbom=false",
-      "--build-arg",
-      `BATON_VERSION=${version}`,
-      "--output",
-      `type=oci,dest=${assetPath}`,
-      "--file",
-      dockerfile,
-      productRoot,
-    ],
-    { encoding: "utf8", stdio: "pipe" }
-  );
-  if (result.error || result.status !== 0) {
-    const detail = result.error?.message ?? ((result.stderr || "").trim() || `exit code ${result.status}`);
-    throw new Error(`Docker buildx failed: ${detail}`);
+  let buildError;
+  try {
+    const result = spawn(
+      "docker",
+      [
+        "buildx",
+        "build",
+        "--builder",
+        builder,
+        "--platform",
+        "linux/amd64",
+        "--provenance=false",
+        "--sbom=false",
+        "--build-arg",
+        `BATON_VERSION=${version}`,
+        "--output",
+        `type=oci,dest=${assetPath}`,
+        "--file",
+        dockerfile,
+        productRoot,
+      ],
+      { encoding: "utf8", stdio: "pipe" }
+    );
+    if (result.error || result.status !== 0) {
+      const detail = result.error?.message ?? ((result.stderr || "").trim() || `exit code ${result.status}`);
+      throw new Error(`Docker buildx failed: ${detail}`);
+    }
+    if (!existsSync(assetPath) || statSync(assetPath).size === 0) {
+      throw new Error("Docker build did not produce a non-empty OCI archive.");
+    }
+    return Object.freeze({ asset: ASSET_NAME, path: assetPath, bytes: statSync(assetPath).size });
+  } catch (error) {
+    buildError = error;
+    throw error;
+  } finally {
+    const cleanup = spawn("docker", ["buildx", "rm", "--force", builder], {
+      encoding: "utf8",
+      stdio: "pipe",
+    });
+    if (cleanup.error || cleanup.status !== 0) {
+      const detail = cleanup.error?.message ?? ((cleanup.stderr || "").trim() || `exit code ${cleanup.status}`);
+      if (!buildError) {
+        throw new Error(`Docker Buildx builder cleanup failed: ${detail}`);
+      }
+    }
   }
-  if (!existsSync(assetPath) || statSync(assetPath).size === 0) {
-    throw new Error("Docker build did not produce a non-empty OCI archive.");
-  }
-  return Object.freeze({ asset: ASSET_NAME, path: assetPath, bytes: statSync(assetPath).size });
 }
 
 async function main() {
