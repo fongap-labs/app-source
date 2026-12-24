@@ -195,19 +195,30 @@ test("docker build script invokes buildx for OCI output and reports missing Dock
       outputDir,
       spawn: (command, args) => {
         calls.push({ command, args });
-        const output = args.find((argument) => argument.startsWith("type=oci,dest="));
-        writeFileSync(output.slice("type=oci,dest=".length), "oci-archive");
+        if (args[1] === "build") {
+          const output = args.find((argument) => argument.startsWith("type=oci,dest="));
+          writeFileSync(output.slice("type=oci,dest=".length), "oci-archive");
+        }
         return { status: 0, stdout: "", stderr: "" };
       },
     });
     assert.equal(result.asset, "Baton-linux-x64.oci");
     assert.equal(result.bytes, "oci-archive".length);
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].command, "docker");
-    assert.deepEqual(calls[0].args.slice(0, 3), ["buildx", "build", "--platform"]);
-    assert.ok(calls[0].args.includes("linux/amd64"));
-    assert.ok(calls[0].args.includes("BATON_VERSION=1.2.3"));
-    assert.ok(calls[0].args.some((argument) => argument.endsWith("Dockerfile")));
+    assert.equal(calls.length, 3);
+    assert.ok(calls.every((call) => call.command === "docker"));
+    assert.deepEqual(calls[0].args.slice(0, 6), [
+      "buildx",
+      "create",
+      "--name",
+      calls[0].args[3],
+      "--driver",
+      "docker-container",
+    ]);
+    assert.deepEqual(calls[1].args.slice(0, 5), ["buildx", "build", "--builder", calls[0].args[3], "--platform"]);
+    assert.ok(calls[1].args.includes("linux/amd64"));
+    assert.ok(calls[1].args.includes("BATON_VERSION=1.2.3"));
+    assert.ok(calls[1].args.some((argument) => argument.endsWith("Dockerfile")));
+    assert.deepEqual(calls[2].args, ["buildx", "rm", "--force", calls[0].args[3]]);
 
     assert.throws(
       () =>
@@ -217,17 +228,60 @@ test("docker build script invokes buildx for OCI output and reports missing Dock
           outputDir,
           spawn: () => ({ error: new Error("spawn docker ENOENT"), status: null }),
         }),
-      /Docker buildx failed: spawn docker ENOENT/
+      /Docker Buildx builder creation failed: spawn docker ENOENT/
     );
+    const failedBuildCalls = [];
     assert.throws(
       () =>
         buildDocker({
           target: "x86_64-unknown-linux-gnu",
           version: "1.2.3",
           outputDir,
-          spawn: () => ({ status: 1, stdout: "", stderr: "buildx unavailable" }),
+          spawn: (_command, args) => {
+            failedBuildCalls.push(args);
+            return args[1] === "create"
+              ? { status: 0, stdout: "", stderr: "" }
+              : args[1] === "build"
+                ? { status: 1, stdout: "", stderr: "buildx unavailable" }
+                : { status: 0, stdout: "", stderr: "" };
+          },
         }),
       /Docker buildx failed: buildx unavailable/
+    );
+    assert.deepEqual(failedBuildCalls[2], ["buildx", "rm", "--force", failedBuildCalls[0][3]]);
+
+    assert.throws(
+      () =>
+        buildDocker({
+          target: "x86_64-unknown-linux-gnu",
+          version: "1.2.3",
+          outputDir,
+          spawn: (_command, args) => {
+            if (args[1] === "create") return { status: 0, stdout: "", stderr: "" };
+            if (args[1] === "build") return { status: 1, stdout: "", stderr: "original build error" };
+            throw new Error("cleanup process failed");
+          },
+        }),
+      /Docker buildx failed: original build error/
+    );
+
+    assert.throws(
+      () =>
+        buildDocker({
+          target: "x86_64-unknown-linux-gnu",
+          version: "1.2.3",
+          outputDir,
+          spawn: (_command, args) => {
+            if (args[1] === "create") return { status: 0, stdout: "", stderr: "" };
+            if (args[1] === "build") {
+              const output = args.find((argument) => argument.startsWith("type=oci,dest="));
+              writeFileSync(output.slice("type=oci,dest=".length), "oci-archive");
+              return { status: 0, stdout: "", stderr: "" };
+            }
+            throw new Error("cleanup process failed");
+          },
+        }),
+      /Docker Buildx builder cleanup failed: cleanup process failed/
     );
   });
 });
