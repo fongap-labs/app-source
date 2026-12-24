@@ -13,4 +13,6 @@ P1 产品基础切片：会员权益解析（`src/entitlements.mjs`）与产品 
 
 P2 智能分流切片：确定性路由决策（`src/routing.mjs`）——校验 `smart-routing` 权益，按优先级、健康状态、权重与 ID 排序候选，过滤禁用、下线、配额耗尽及不支持所请求模型的 provider。
 
+P3 会话脱敏切片：可逆占位符掩码（`src/masking.mjs`）——掩码 API Key、Bearer、私钥、GitHub/AWS/Google/Slack/npm Token 与邮箱，同会话一致占位，响应还原且不修改输入。
+
 `release.manifest.json` 将在首个真实 Desktop/Docker 构建切片按 Action Worker 发布合同补充。
