@@ -2,9 +2,18 @@ import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { scanPrivacy } from "./privacy-check.mjs";
 
 const productRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const testsRoot = join(productRoot, "tests");
+
+const privacyFindings = scanPrivacy(productRoot);
+if (privacyFindings.length > 0) {
+  for (const finding of privacyFindings) {
+    console.error(`Baton privacy check failed: ${finding.file} (${finding.rule})`);
+  }
+  process.exit(65);
+}
 
 const testFiles = readdirSync(testsRoot)
   .filter((name) => name.endsWith(".test.mjs"))
