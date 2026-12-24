@@ -96,15 +96,20 @@ export function buildDocker({ target, version, outputDir, spawn = spawnSync }) {
     buildError = error;
     throw error;
   } finally {
-    const cleanup = spawn("docker", ["buildx", "rm", "--force", builder], {
-      encoding: "utf8",
-      stdio: "pipe",
-    });
-    if (cleanup.error || cleanup.status !== 0) {
-      const detail = cleanup.error?.message ?? ((cleanup.stderr || "").trim() || `exit code ${cleanup.status}`);
+    let cleanup;
+    try {
+      cleanup = spawn("docker", ["buildx", "rm", "--force", builder], {
+        encoding: "utf8",
+        stdio: "pipe",
+      });
+    } catch (error) {
       if (!buildError) {
-        throw new Error(`Docker Buildx builder cleanup failed: ${detail}`);
+        throw new Error(`Docker Buildx builder cleanup failed: ${error.message}`);
       }
+    }
+    if (cleanup && (cleanup.error || cleanup.status !== 0) && !buildError) {
+      const detail = cleanup.error?.message ?? ((cleanup.stderr || "").trim() || `exit code ${cleanup.status}`);
+      throw new Error(`Docker Buildx builder cleanup failed: ${detail}`);
     }
   }
 }

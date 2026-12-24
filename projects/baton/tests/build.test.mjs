@@ -249,6 +249,21 @@ test("docker build script invokes buildx for OCI output and reports missing Dock
       /Docker buildx failed: buildx unavailable/
     );
     assert.deepEqual(failedBuildCalls[2], ["buildx", "rm", "--force", failedBuildCalls[0][3]]);
+
+    assert.throws(
+      () =>
+        buildDocker({
+          target: "x86_64-unknown-linux-gnu",
+          version: "1.2.3",
+          outputDir,
+          spawn: (_command, args) => {
+            if (args[1] === "create") return { status: 0, stdout: "", stderr: "" };
+            if (args[1] === "build") return { status: 1, stdout: "", stderr: "original build error" };
+            throw new Error("cleanup process failed");
+          },
+        }),
+      /Docker buildx failed: original build error/
+    );
   });
 });
 
