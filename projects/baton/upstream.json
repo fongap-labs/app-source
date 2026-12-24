@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "upstream": {
+    "repository": "yetone/magpie",
+    "url": "https://github.com/yetone/magpie",
+    "commit": "9758cb0e1c86b4b579481a3bff68958c8ce4877e",
+    "license": "MIT"
+  },
+  "update_policy": "pull-request-only"
+}
