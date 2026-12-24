@@ -10,4 +10,7 @@ Baton 是 `fongap-labs/app-source` 中的智能 AI 权益网关产品，位于 `
 ## 当前状态
 
 P1 产品基础切片：会员权益解析（`src/entitlements.mjs`）与产品 CI 入口（`scripts/ci.mjs`）。
-`release.manifest.json` 将在下一产品切片按 Action Worker 发布合同补充。
+
+P2 智能分流切片：确定性路由决策（`src/routing.mjs`）——校验 `smart-routing` 权益，按优先级、健康状态、权重与 ID 排序候选，过滤禁用、下线、配额耗尽及不支持所请求模型的 provider。
+
+`release.manifest.json` 将在首个真实 Desktop/Docker 构建切片按 Action Worker 发布合同补充。
