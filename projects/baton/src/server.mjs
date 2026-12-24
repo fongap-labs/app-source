@@ -3,10 +3,14 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { renderClientDocument } from "./client.mjs";
+import { forwardGatewayRequest } from "./forwarder.mjs";
+import { SUPPORTED_PATHS } from "./gateway.mjs";
 
 const ICON_SVG = readFileSync(new URL("../assets/icon.svg", import.meta.url));
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 const STATUSES = new Set(["active", "blocked"]);
+const GATEWAY_PATHS = new Set(SUPPORTED_PATHS);
+const MAX_REQUEST_BYTES = 1_048_576;
 const SECURITY_HEADERS = Object.freeze({
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
@@ -66,62 +70,126 @@ function sendJson(response, status, payload, headers, headOnly) {
   );
 }
 
-export function createBatonServer({ status = "active", gatewayUrl = "" } = {}) {
+async function readJsonBody(request) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of request) {
+    total += chunk.length;
+    if (total > MAX_REQUEST_BYTES) {
+      return { ok: false, status: 413, error: "payload_too_large" };
+    }
+    chunks.push(chunk);
+  }
+  if (total === 0) {
+    return { ok: false, status: 400, error: "invalid_json" };
+  }
+  try {
+    return { ok: true, value: JSON.parse(Buffer.concat(chunks).toString("utf8")) };
+  } catch {
+    return { ok: false, status: 400, error: "invalid_json" };
+  }
+}
+
+async function handleGateway(request, response, path, gateway) {
+  if ((request.method ?? "GET") !== "POST") {
+    sendJson(response, 405, { error: "method_not_allowed" }, { Allow: "POST" }, false);
+    return;
+  }
+  if (gateway === undefined) {
+    sendJson(response, 503, { error: "gateway_not_configured" }, {}, false);
+    return;
+  }
+  const body = await readJsonBody(request);
+  if (!body.ok) {
+    sendJson(response, body.status, { error: body.error }, {}, false);
+    return;
+  }
+  const result = await forwardGatewayRequest({
+    request: { method: "POST", path, body: body.value },
+    ...gateway,
+  });
+  if (result.decision === "forwarded") {
+    const payload =
+      typeof result.body === "string" ? Buffer.from(result.body) : Buffer.from(JSON.stringify(result.body));
+    send(response, result.status, result.contentType, payload, {}, false);
+    return;
+  }
+  sendJson(response, result.status, result, {}, false);
+}
+
+async function handleRequest(request, response, { status, gatewayUrl, gateway }) {
+  const method = request.method ?? "GET";
+  let url;
+  try {
+    url = new URL(request.url ?? "/", "http://localhost");
+  } catch {
+    sendJson(response, 400, { error: "bad_request" }, {}, method === "HEAD");
+    return;
+  }
+  if (GATEWAY_PATHS.has(url.pathname)) {
+    await handleGateway(request, response, url.pathname, gateway);
+    return;
+  }
+  if (method !== "GET" && method !== "HEAD") {
+    sendJson(response, 405, { error: "method_not_allowed" }, { Allow: "GET, HEAD" }, false);
+    return;
+  }
+  const headOnly = method === "HEAD";
+  if (url.pathname === "/") {
+    const locale = url.searchParams.get("lang") ?? "zh-CN";
+    let html;
+    try {
+      html = renderClientDocument({ locale, status, gatewayUrl });
+    } catch {
+      sendJson(response, 500, { error: "internal_error" }, {}, headOnly);
+      return;
+    }
+    send(
+      response,
+      200,
+      "text/html; charset=utf-8",
+      Buffer.from(html),
+      { "Cache-Control": "no-store" },
+      headOnly
+    );
+    return;
+  }
+  if (url.pathname === "/icon.svg") {
+    send(
+      response,
+      200,
+      "image/svg+xml",
+      ICON_SVG,
+      { "Cache-Control": "public, max-age=3600" },
+      headOnly
+    );
+    return;
+  }
+  if (url.pathname === "/healthz") {
+    sendJson(response, 200, { status: "ok", service: "baton" }, { "Cache-Control": "no-store" }, headOnly);
+    return;
+  }
+  sendJson(response, 404, { error: "not_found" }, {}, headOnly);
+}
+
+export function createBatonServer({ status = "active", gatewayUrl = "", gateway } = {}) {
   if (!STATUSES.has(status)) {
     throw new RangeError(`Unsupported client status: ${String(status)}.`);
   }
   if (typeof gatewayUrl !== "string") {
     throw new TypeError("Gateway URL must be a string.");
   }
+  if (gateway !== undefined && (gateway === null || typeof gateway !== "object" || Array.isArray(gateway))) {
+    throw new TypeError("Gateway configuration must be an object.");
+  }
   return createServer((request, response) => {
-    const method = request.method ?? "GET";
-    if (method !== "GET" && method !== "HEAD") {
-      sendJson(response, 405, { error: "method_not_allowed" }, { Allow: "GET, HEAD" }, false);
-      return;
-    }
-    const headOnly = method === "HEAD";
-    let url;
-    try {
-      url = new URL(request.url ?? "/", "http://localhost");
-    } catch {
-      sendJson(response, 400, { error: "bad_request" }, {}, headOnly);
-      return;
-    }
-    if (url.pathname === "/") {
-      const locale = url.searchParams.get("lang") ?? "zh-CN";
-      let html;
-      try {
-        html = renderClientDocument({ locale, status, gatewayUrl });
-      } catch {
-        sendJson(response, 500, { error: "internal_error" }, {}, headOnly);
-        return;
+    handleRequest(request, response, { status, gatewayUrl, gateway }).catch(() => {
+      if (!response.headersSent) {
+        sendJson(response, 500, { error: "internal_error" }, {}, false);
+      } else {
+        response.end();
       }
-      send(
-        response,
-        200,
-        "text/html; charset=utf-8",
-        Buffer.from(html),
-        { "Cache-Control": "no-store" },
-        headOnly
-      );
-      return;
-    }
-    if (url.pathname === "/icon.svg") {
-      send(
-        response,
-        200,
-        "image/svg+xml",
-        ICON_SVG,
-        { "Cache-Control": "public, max-age=3600" },
-        headOnly
-      );
-      return;
-    }
-    if (url.pathname === "/healthz") {
-      sendJson(response, 200, { status: "ok", service: "baton" }, { "Cache-Control": "no-store" }, headOnly);
-      return;
-    }
-    sendJson(response, 404, { error: "not_found" }, {}, headOnly);
+    });
   });
 }
 
