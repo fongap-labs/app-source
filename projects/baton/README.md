@@ -18,4 +18,6 @@ P3 会话脱敏切片：可逆占位符掩码（`src/masking.mjs`）——掩码
 
 P4 品牌切片：品牌 Token（`src/tokens.mjs`，品牌色 `#2458CC`）与应用图标（`assets/icon.svg`）。
 
+P5 API 网关切片：网关请求核心（`src/gateway.mjs`）——校验 POST 路径（`/v1/chat/completions`、`/v1/messages`）、`api-gateway` 权益、请求体与消息结构，经脱敏器处理消息后调用智能分流返回主路由与回退目标，失败按 400/403/404/405/503 结构化拒绝。
+
 `release.manifest.json` 将在首个真实 Desktop/Docker 构建切片按 Action Worker 发布合同补充。
