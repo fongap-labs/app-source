@@ -1,0 +1,242 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { gunzipSync, inflateRawSync } from "node:zlib";
+import { parseDockerBuildArgs, buildDocker } from "../scripts/build-docker.mjs";
+import { parseDesktopBuildArgs } from "../scripts/build-desktop.mjs";
+
+const productRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+function withTempDir(run) {
+  const directory = mkdtempSync(join(productRoot, ".tmp-build-"));
+  try {
+    return run(directory);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+function readTarGzEntries(buffer) {
+  const tar = gunzipSync(buffer);
+  const entries = new Map();
+  let offset = 0;
+  while (offset + 512 <= tar.length) {
+    const header = tar.subarray(offset, offset + 512);
+    if (header.every((byte) => byte === 0)) break;
+    const name = header.subarray(0, 100).toString("utf8").replace(/\0.*$/, "");
+    const size = Number.parseInt(header.subarray(124, 136).toString("ascii").replace(/\0.*$/, ""), 8);
+    entries.set(name, Buffer.from(tar.subarray(offset + 512, offset + 512 + size)));
+    offset += 512 + Math.ceil(size / 512) * 512;
+  }
+  return entries;
+}
+
+function readZipEntries(buffer) {
+  const endOffset = buffer.length - 22;
+  const count = buffer.readUInt16LE(endOffset + 10);
+  let cursor = buffer.readUInt32LE(endOffset + 16);
+  const entries = new Map();
+  for (let index = 0; index < count; index += 1) {
+    const method = buffer.readUInt16LE(cursor + 10);
+    const compressedSize = buffer.readUInt32LE(cursor + 20);
+    const nameLength = buffer.readUInt16LE(cursor + 28);
+    const localOffset = buffer.readUInt32LE(cursor + 42);
+    const name = buffer.subarray(cursor + 46, cursor + 46 + nameLength).toString("utf8");
+    const localNameLength = buffer.readUInt16LE(localOffset + 26);
+    const start = localOffset + 30 + localNameLength;
+    const body = buffer.subarray(start, start + compressedSize);
+    entries.set(name, method === 8 ? inflateRawSync(body) : Buffer.from(body));
+    cursor += 46 + nameLength;
+  }
+  return entries;
+}
+
+test("release manifest follows the Action Worker release-build contract", () => {
+  const manifest = JSON.parse(readFileSync(join(productRoot, "release.manifest.json"), "utf8"));
+  assert.equal(manifest.schema_version, 1);
+  assert.equal(manifest.root, "projects/baton");
+  assert.equal(manifest.artifact_name, "baton-release");
+  assert.equal(manifest.target_repository, "fongap-labs/app-source");
+  assert.equal(manifest.release_key, "baton");
+  assert.equal(manifest.license_expression, "MIT");
+  assert.equal(manifest.node_version_file, ".node-version");
+  assert.match(readFileSync(join(productRoot, manifest.node_version_file), "utf8").trim(), /^\d+\.\d+\.\d+$/);
+  assert.equal(manifest.python_version_file, "");
+  assert.equal(manifest.sbom_asset, "");
+
+  const ids = new Set();
+  const assets = new Set();
+  for (const build of manifest.builds) {
+    assert.match(build.id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+    assert.ok(!ids.has(build.id), `duplicate build id ${build.id}`);
+    ids.add(build.id);
+    assert.ok(["linux-standard", "windows-build"].includes(build.runner_profile));
+    assert.equal(build.setup_rust, false);
+    assert.ok(existsSync(join(productRoot, build.script)), `missing script ${build.script}`);
+    assert.ok(Array.isArray(build.assets) && build.assets.length >= 1);
+    for (const asset of build.assets) {
+      assert.match(asset, /^[A-Za-z0-9][A-Za-z0-9._-]*$/);
+      assert.ok(!assets.has(asset), `duplicate asset ${asset}`);
+      assets.add(asset);
+    }
+    assert.ok(build.assets.includes(build.attest_asset));
+  }
+
+  assert.deepEqual(
+    manifest.builds.map((build) => build.id),
+    ["desktop-linux-x64", "desktop-windows-x64", "docker-linux-x64"]
+  );
+  const docker = manifest.builds.find((build) => build.id === "docker-linux-x64");
+  assert.deepEqual(docker.packaging, {
+    type: "container",
+    platform: "linux",
+    arch: "x64",
+    format: "oci",
+  });
+  assert.deepEqual(docker.assets, ["Baton-linux-x64.oci"]);
+});
+
+test("desktop build CLI produces real Linux tar.gz and Windows zip archives", () => {
+  withTempDir((outputDir) => {
+    const linux = spawnSync(
+      process.execPath,
+      [
+        join(productRoot, "scripts", "build-desktop.mjs"),
+        "--target",
+        "x86_64-unknown-linux-gnu",
+        "--version",
+        "1.2.3",
+        "--output-dir",
+        outputDir,
+      ],
+      { encoding: "utf8" }
+    );
+    assert.equal(linux.status, 0, linux.stderr);
+    assert.match(linux.stdout, /Built Baton-desktop-linux-x64\.tar\.gz/);
+    const tarEntries = readTarGzEntries(readFileSync(join(outputDir, "Baton-desktop-linux-x64.tar.gz")));
+    for (const required of [
+      "Baton-desktop-linux-x64/package.json",
+      "Baton-desktop-linux-x64/VERSION",
+      "Baton-desktop-linux-x64/README.md",
+      "Baton-desktop-linux-x64/assets/icon.svg",
+      "Baton-desktop-linux-x64/src/server.mjs",
+      "Baton-desktop-linux-x64/src/client.mjs",
+      "Baton-desktop-linux-x64/bin/baton",
+    ]) {
+      assert.ok(tarEntries.has(required), `missing ${required}`);
+    }
+    assert.equal(JSON.parse(tarEntries.get("Baton-desktop-linux-x64/package.json").toString("utf8")).version, "1.2.3");
+    assert.equal(tarEntries.get("Baton-desktop-linux-x64/VERSION").toString("utf8"), "1.2.3\n");
+    assert.match(tarEntries.get("Baton-desktop-linux-x64/bin/baton").toString("utf8"), /src\/server\.mjs/);
+
+    const windows = spawnSync(
+      process.execPath,
+      [
+        join(productRoot, "scripts", "build-desktop.mjs"),
+        "--target",
+        "x86_64-pc-windows-msvc",
+        "--version",
+        "1.2.3",
+        "--output-dir",
+        outputDir,
+      ],
+      { encoding: "utf8" }
+    );
+    assert.equal(windows.status, 0, windows.stderr);
+    const zipEntries = readZipEntries(readFileSync(join(outputDir, "Baton-desktop-win-x64.zip")));
+    assert.ok(zipEntries.has("Baton-desktop-win-x64/bin/baton.cmd"));
+    assert.ok(zipEntries.has("Baton-desktop-win-x64/src/server.mjs"));
+    assert.ok(zipEntries.has("Baton-desktop-win-x64/assets/icon.svg"));
+    assert.match(zipEntries.get("Baton-desktop-win-x64/bin/baton.cmd").toString("utf8"), /src\\server\.mjs/);
+  });
+});
+
+test("desktop and docker build arguments fail closed on invalid input", () => {
+  assert.throws(() => parseDesktopBuildArgs([]), /Usage: build-desktop/);
+  assert.throws(
+    () => parseDesktopBuildArgs(["--target", "aarch64-unknown-linux-gnu", "--version", "1.2.3", "--output-dir", "x"]),
+    /Unsupported desktop build target/
+  );
+  assert.throws(
+    () => parseDesktopBuildArgs(["--target", "x86_64-unknown-linux-gnu", "--version", "v1", "--output-dir", "x"]),
+    /Invalid release version/
+  );
+  assert.throws(() => parseDesktopBuildArgs(["--other", "x"]), /Unknown desktop build argument/);
+
+  const parsed = parseDockerBuildArgs([
+    "--target",
+    "x86_64-unknown-linux-gnu",
+    "--version",
+    "1.2.3",
+    "--output-dir",
+    "out",
+  ]);
+  assert.equal(parsed.version, "1.2.3");
+  assert.throws(
+    () => parseDockerBuildArgs(["--target", "x86_64-pc-windows-msvc", "--version", "1.2.3", "--output-dir", "out"]),
+    /Unsupported docker build target/
+  );
+  assert.throws(
+    () => parseDockerBuildArgs(["--target", "x86_64-unknown-linux-gnu", "--version", "1.2.3"]),
+    /Usage: build-docker/
+  );
+});
+
+test("docker build script invokes buildx for OCI output and reports missing Docker", () => {
+  withTempDir((outputDir) => {
+    const calls = [];
+    const result = buildDocker({
+      target: "x86_64-unknown-linux-gnu",
+      version: "1.2.3",
+      outputDir,
+      spawn: (command, args) => {
+        calls.push({ command, args });
+        const output = args.find((argument) => argument.startsWith("type=oci,dest="));
+        writeFileSync(output.slice("type=oci,dest=".length), "oci-archive");
+        return { status: 0, stdout: "", stderr: "" };
+      },
+    });
+    assert.equal(result.asset, "Baton-linux-x64.oci");
+    assert.equal(result.bytes, "oci-archive".length);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].command, "docker");
+    assert.deepEqual(calls[0].args.slice(0, 3), ["buildx", "build", "--platform"]);
+    assert.ok(calls[0].args.includes("linux/amd64"));
+    assert.ok(calls[0].args.includes("BATON_VERSION=1.2.3"));
+    assert.ok(calls[0].args.some((argument) => argument.endsWith("Dockerfile")));
+
+    assert.throws(
+      () =>
+        buildDocker({
+          target: "x86_64-unknown-linux-gnu",
+          version: "1.2.3",
+          outputDir,
+          spawn: () => ({ error: new Error("spawn docker ENOENT"), status: null }),
+        }),
+      /Docker buildx failed: spawn docker ENOENT/
+    );
+    assert.throws(
+      () =>
+        buildDocker({
+          target: "x86_64-unknown-linux-gnu",
+          version: "1.2.3",
+          outputDir,
+          spawn: () => ({ status: 1, stdout: "", stderr: "buildx unavailable" }),
+        }),
+      /Docker buildx failed: buildx unavailable/
+    );
+  });
+});
+
+test("Dockerfile runs the Baton server as a non-root user", () => {
+  const dockerfile = readFileSync(join(productRoot, "Dockerfile"), "utf8");
+  assert.match(dockerfile, /^FROM node:24-alpine/m);
+  assert.match(dockerfile, /^USER node$/m);
+  assert.match(dockerfile, /^CMD \["node", "src\/server\.mjs"\]$/m);
+  assert.match(dockerfile, /^COPY src \.\/src$/m);
+  assert.match(dockerfile, /^COPY assets \.\/assets$/m);
+  assert.match(dockerfile, /BATON_VERSION/);
+});

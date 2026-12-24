@@ -28,4 +28,4 @@ P8 极简客户端 UI 切片：客户端 HTML 渲染（`src/client.mjs`）——
 
 P9 本地服务切片：回环 HTTP 服务（`src/server.mjs`）——提供 `/` 中英文客户端页面、`/icon.svg`、`/healthz`，仅监听回环主机，带 CSP 等安全响应头；CLI 通过 `--port` 或 `BATON_PORT` 配置端口。
 
-`release.manifest.json` 将在首个真实 Desktop/Docker 构建切片按 Action Worker 发布合同补充。
+P10 构建与发布清单切片：`release.manifest.json`（`root: projects/baton`、`release_key: baton`、`target_repository: fongap-labs/app-source`）声明 Desktop（Linux tar.gz / Windows zip）与 Docker（OCI）构建；`scripts/build-desktop.mjs` 纯 Node 产出可复现归档，`scripts/build-docker.mjs` 通过 `docker buildx` 输出 OCI 归档，`Dockerfile` 以非 root 运行服务。正式发布因缺少 `release-target` 权限记为 BLOCKED。
