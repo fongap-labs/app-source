@@ -1,0 +1,10 @@
+#![allow(clippy::collapsible_if)]
+
+pub mod app;
+pub mod config;
+pub mod core;
+pub mod desktop;
+pub mod forward;
+pub mod privacy;
+pub mod server;
+pub mod storage;

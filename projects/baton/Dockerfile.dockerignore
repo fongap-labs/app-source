@@ -1,0 +1,6 @@
+.git
+.work-action-worker
+**/node_modules
+**/target
+**/dist
+**/.tmp-*

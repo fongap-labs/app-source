@@ -1,8 +1,10 @@
 {
   "name": "@fongap-labs/baton",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "license": "MIT",
-  "type": "module",
-  "description": "Baton — 智能 AI 权益网关（Desktop 与 Docker 客户端）"
+  "description": "Baton lightweight AI gateway",
+  "engines": {
+    "node": ">=24.0.0"
+  }
 }

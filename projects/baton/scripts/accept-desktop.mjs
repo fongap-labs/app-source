@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { inflateRawSync, gunzipSync } from "node:zlib";
+import { gunzipSync, inflateRawSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { crc32 } from "./archive.mjs";
 import { parseDesktopBuildArgs } from "./build-desktop.mjs";
@@ -11,12 +11,26 @@ const TARGETS = Object.freeze({
   "x86_64-unknown-linux-gnu": Object.freeze({
     asset: "Baton-desktop-linux-x64.tar.gz",
     folder: "Baton-desktop-linux-x64",
-    launcher: "bin/baton",
+    binary: "bin/baton",
+    platform: "linux",
   }),
   "x86_64-pc-windows-msvc": Object.freeze({
     asset: "Baton-desktop-win-x64.zip",
     folder: "Baton-desktop-win-x64",
-    launcher: "bin/baton.cmd",
+    binary: "bin/baton.exe",
+    platform: "win32",
+  }),
+  "aarch64-apple-darwin": Object.freeze({
+    asset: "Baton-desktop-macos-arm64.tar.gz",
+    folder: "Baton-desktop-macos-arm64",
+    binary: "bin/baton",
+    platform: "darwin",
+  }),
+  "x86_64-apple-darwin": Object.freeze({
+    asset: "Baton-desktop-macos-x64.tar.gz",
+    folder: "Baton-desktop-macos-x64",
+    binary: "bin/baton",
+    platform: "darwin",
   }),
 });
 
@@ -26,7 +40,7 @@ function validateEntryName(name, folder) {
     name.startsWith(`${folder}/`) &&
       !name.includes("\\") &&
       segments.every((segment) => segment !== "" && segment !== "." && segment !== ".."),
-    "Desktop archive contains an invalid path."
+    "Desktop archive contains an invalid path.",
   );
 }
 
@@ -96,12 +110,12 @@ export function readZipEntries(archive, folder) {
     for (let segment = 1; segment < segments.length; segment += 1) {
       assert.ok(
         !windowsNames.has(segments.slice(0, segment).join("/")),
-        "Desktop zip contains Windows file and directory path collisions."
+        "Desktop zip contains Windows file and directory path collisions.",
       );
     }
     assert.ok(
       ![...windowsNames].some((existing) => existing.startsWith(`${windowsName}/`)),
-      "Desktop zip contains Windows file and directory path collisions."
+      "Desktop zip contains Windows file and directory path collisions.",
     );
     windowsNames.add(windowsName);
     assert.ok(!entries.has(name), "Desktop archive contains duplicate entries.");
@@ -122,14 +136,14 @@ export function readZipEntries(archive, folder) {
   return entries;
 }
 
-function waitForServerPort(child) {
+function waitForServer(child) {
   return new Promise((resolvePort, rejectPort) => {
     let output = "";
     let errorOutput = "";
-    const timeout = setTimeout(
-      () => rejectPort(new Error(`Packaged Baton server did not start. ${errorOutput.trim()}`)),
-      15000
-    );
+    const timeout = setTimeout(() => {
+      rejectPort(new Error(`Packaged Baton server did not start. ${errorOutput.trim()}`));
+      child.kill();
+    }, 15_000);
     const finish = (error, port) => {
       clearTimeout(timeout);
       if (error) rejectPort(error);
@@ -137,70 +151,102 @@ function waitForServerPort(child) {
     };
     child.once("error", () => finish(new Error("Packaged Baton server could not be launched.")));
     child.once("exit", (code) =>
-      finish(new Error(`Packaged Baton server exited before starting (${code}). ${errorOutput.trim()}`))
+      finish(new Error(`Packaged Baton server exited before starting (${code}). ${errorOutput.trim()}`)),
     );
     child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk) => {
-      errorOutput += chunk;
-    });
     child.stdout.on("data", (chunk) => {
       output += chunk;
       const match = output.match(/Baton listening on http:\/\/127\.0\.0\.1:(\d+)/);
       if (match) finish(undefined, Number(match[1]));
     });
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk) => {
+      errorOutput += chunk;
+    });
   });
 }
 
-async function checkServer(target, launcherPath, workingDirectory) {
-  const inherited = process.env;
-  const options = {
-    cwd: workingDirectory,
-    env: {
-      PATH: inherited.PATH,
-      SystemRoot: inherited.SystemRoot,
-      WINDIR: inherited.WINDIR,
-      TEMP: inherited.TEMP,
-      TMP: inherited.TMP,
-      BATON_HOST: "127.0.0.1",
-      BATON_PORT: "0",
-      BATON_STATUS: "active",
-      BATON_GATEWAY_URL: "",
-    },
-    stdio: ["ignore", "pipe", "pipe"],
+async function checkServer(launcherPath, workingDirectory, version) {
+  const dataDir = join(workingDirectory, ".data");
+  mkdirSync(dataDir, { recursive: true });
+  const env = {
+    ...process.env,
+    BATON_HOST: "127.0.0.1",
+    BATON_PORT: "0",
+    BATON_DATA_DIR: dataDir,
+    BATON_ADMIN_TOKEN: "acceptance-admin-token",
+    BATON_GATEWAY_KEY: "acceptance-gateway-key",
+    BATON_LOG: "error",
   };
-  const child =
-    target === "x86_64-unknown-linux-gnu"
-      ? spawn(launcherPath, ["--port", "0"], options)
-      : spawn(inherited.ComSpec ?? "cmd.exe", ["/d", "/c", `call "${launcherPath}" --port 0`], {
-          ...options,
-          windowsVerbatimArguments: true,
-        });
+  const child = spawn(launcherPath, [], {
+    cwd: workingDirectory,
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   try {
-    const port = await waitForServerPort(child);
+    const port = await waitForServer(child);
     const base = `http://127.0.0.1:${port}`;
     const health = await fetch(`${base}/healthz`);
     assert.equal(health.status, 200, "Packaged Baton health check failed.");
-    assert.deepEqual(await health.json(), { status: "ok", service: "baton" });
-    const chinese = await fetch(`${base}/`);
-    assert.equal(chinese.status, 200, "Packaged Baton Chinese page failed.");
-    assert.ok((await chinese.text()).includes("语言"), "Packaged Baton Chinese page is missing its language label.");
-    const english = await fetch(`${base}/?lang=en`);
-    assert.equal(english.status, 200, "Packaged Baton English page failed.");
-    assert.ok((await english.text()).includes("Language"), "Packaged Baton English page is missing its language label.");
+    const healthPayload = await health.json();
+    assert.equal(healthPayload.status, "ok");
+    assert.equal(healthPayload.service, "baton");
+    assert.equal(healthPayload.version, version);
+
+    const home = await fetch(`${base}/`);
+    assert.equal(home.status, 200);
+    const html = await home.text();
+    assert.ok(html.includes("/app.js"));
+    assert.ok(html.includes("/app.css"));
+
+    const script = await fetch(`${base}/app.js`);
+    assert.equal(script.status, 200);
+    assert.ok((await script.text()).length > 1000);
+
+    const stylesheet = await fetch(`${base}/app.css`);
+    assert.equal(stylesheet.status, 200);
+    assert.ok((await stylesheet.text()).includes("--baton-brand-primary: #005A9C"));
+
+    const icon = await fetch(`${base}/icon.svg`);
+    assert.equal(icon.status, 200);
+    assert.ok((await icon.text()).includes("#005A9C"));
+
+    const unauth = await fetch(`${base}/api/state`);
+    assert.equal(unauth.status, 401, "Admin state must require authentication.");
+
+    const login = await fetch(`${base}/api/session`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token: "acceptance-admin-token" }),
+    });
+    assert.equal(login.status, 200);
+    const cookie = login.headers.get("set-cookie")?.split(";")[0];
+    assert.ok(cookie?.startsWith("baton_session="));
+
+    const state = await fetch(`${base}/api/state`, { headers: { cookie } });
+    assert.equal(state.status, 200);
+    const statePayload = await state.json();
+    assert.equal(statePayload.version, version);
+    assert.equal(statePayload.configured, false);
+
+    const noKey = await fetch(`${base}/v1/models`);
+    assert.equal(noKey.status, 401);
+    const models = await fetch(`${base}/v1/models`, {
+      headers: { authorization: "Bearer acceptance-gateway-key" },
+    });
+    assert.equal(models.status, 503);
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       await new Promise((resolveExit) => {
-        const timeout = setTimeout(resolveExit, 5000);
+        const timeout = setTimeout(() => {
+          child.kill("SIGKILL");
+          resolveExit();
+        }, 5000);
         child.once("exit", () => {
           clearTimeout(timeout);
           resolveExit();
         });
-        if (target === "x86_64-pc-windows-msvc" && child.pid !== undefined) {
-          spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-        } else {
-          child.kill();
-        }
+        child.kill();
       });
     }
   }
@@ -209,35 +255,26 @@ async function checkServer(target, launcherPath, workingDirectory) {
 export async function acceptDesktop({ target, version, outputDir }) {
   const spec = TARGETS[target];
   assert.ok(spec, "Unsupported desktop acceptance target.");
-  assert.equal(
-    target === "x86_64-pc-windows-msvc" ? process.platform : "linux",
-    process.platform,
-    "Desktop acceptance must run on the target platform."
-  );
+  assert.equal(process.platform, spec.platform, "Desktop acceptance must run on the target platform.");
   const archivePath = join(outputDir, spec.asset);
   const archive = readFileSync(archivePath);
-  const entries = target === "x86_64-unknown-linux-gnu"
+  const entries = spec.asset.endsWith(".tar.gz")
     ? readTarEntries(archive, spec.folder)
     : readZipEntries(archive, spec.folder);
-  const packagePath = `${spec.folder}/package.json`;
   const versionPath = `${spec.folder}/VERSION`;
-  const iconPath = `${spec.folder}/assets/icon.svg`;
-  const launcherPath = `${spec.folder}/${spec.launcher}`;
-  const serverPath = `${spec.folder}/src/server.mjs`;
-  const clientPath = `${spec.folder}/src/client.mjs`;
-  const clientAppPath = `${spec.folder}/src/client-app.mjs`;
-  for (const name of [packagePath, versionPath, iconPath, launcherPath, serverPath, clientPath, clientAppPath]) {
-    assert.ok(entries.has(name), `Desktop archive is missing ${name}.`);
+  const readmePath = `${spec.folder}/README.md`;
+  const licensePath = `${spec.folder}/LICENSE`;
+  const noticesPath = `${spec.folder}/THIRD_PARTY_NOTICES.md`;
+  const configPath = `${spec.folder}/config.example.json`;
+  const binaryPath = `${spec.folder}/${spec.binary}`;
+  for (const name of [versionPath, readmePath, licensePath, noticesPath, configPath, binaryPath]) {
+    assert.ok(entries.has(name), `Desktop archive is missing ${name}`);
   }
-  const packageJson = JSON.parse(entries.get(packagePath).data.toString("utf8"));
-  assert.equal(packageJson.name, "@fongap-labs/baton", "Desktop package identity is invalid.");
-  assert.equal(packageJson.version, version, "Desktop package version is invalid.");
-  assert.equal(entries.get(versionPath).data.toString("utf8"), `${version}\n`, "Desktop version file is invalid.");
-  if (target === "x86_64-unknown-linux-gnu") {
-    assert.notEqual(entries.get(launcherPath).mode & 0o111, 0, "Linux desktop launcher is not executable.");
+  assert.equal(entries.get(versionPath).data.toString("utf8"), `${version}\n`);
+  assert.ok(entries.get(binaryPath).data.length > 1024, "Desktop binary is empty.");
+  if (!target.includes("windows")) {
+    assert.notEqual(entries.get(binaryPath).mode & 0o111, 0, "Desktop binary is not executable.");
   }
-  const launcher = entries.get(launcherPath).data.toString("utf8").replaceAll("\\", "/");
-  assert.ok(launcher.includes("src/server.mjs"), "Desktop launcher does not point to the packaged server.");
   const extractedRoot = mkdtempSync(join(outputDir, ".baton-desktop-acceptance-"));
   try {
     for (const [name, entry] of entries) {
@@ -249,13 +286,17 @@ export async function acceptDesktop({ target, version, outputDir }) {
         !isAbsolute(relativeDestination) &&
           relativeDestination !== ".." &&
           !relativeDestination.startsWith(`..${sep}`),
-        "Desktop archive path escaped its extraction root."
+        "Desktop archive path escaped its extraction root.",
       );
       mkdirSync(dirname(destination), { recursive: true });
       writeFileSync(destination, entry.data);
-      if (target === "x86_64-unknown-linux-gnu") chmodSync(destination, entry.mode & 0o777);
+      if (!target.includes("windows")) chmodSync(destination, entry.mode & 0o777);
     }
-    await checkServer(target, join(extractedRoot, launcherPath), join(extractedRoot, spec.folder));
+    const launcherPath = join(extractedRoot, binaryPath);
+    const versionResult = spawnSync(launcherPath, ["--version"], { encoding: "utf8" });
+    assert.equal(versionResult.status, 0, versionResult.stderr);
+    assert.equal(versionResult.stdout.trim(), `baton ${version}`);
+    await checkServer(launcherPath, join(extractedRoot, spec.folder), version);
   } finally {
     rmSync(extractedRoot, { recursive: true, force: true });
   }
@@ -268,7 +309,9 @@ async function main() {
   process.stdout.write(`Desktop acceptance passed for ${result.target} (${result.asset}).\n`);
 }
 
-const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const isMain =
+  process.argv[1] !== undefined &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isMain) {
   main().catch((error) => {

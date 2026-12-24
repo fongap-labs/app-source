@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8787,
+    "allowed_hosts": ["127.0.0.1", "localhost", "::1", "[::1]"],
+    "admin_token_env": "BATON_ADMIN_TOKEN",
+    "gateway_key_env": "BATON_GATEWAY_KEY",
+    "secure_cookies": false
+  },
+  "network": {
+    "proxy": null,
+    "custom_ca_file": null,
+    "connect_timeout_ms": 10000,
+    "pool_idle_per_host": 8
+  },
+  "routing": {
+    "max_attempts": 3,
+    "cooldown_ms": 30000,
+    "failure_threshold": 3,
+    "default_timeout_ms": 30000,
+    "require_entitlements": false
+  },
+  "privacy": {
+    "enabled": true,
+    "external_rules_file": null
+  },
+  "storage": {
+    "persist_usage": true
+  },
+  "models": [
+    {
+      "id": "gpt-4o-mini",
+      "aliases": ["fast"],
+      "display_name": "GPT-4o mini",
+      "capabilities": ["chat", "streaming", "tools"]
+    }
+  ],
+  "model_aliases": {},
+  "upstreams": [
+    {
+      "id": "openai-primary",
+      "protocol": "openai",
+      "base_url": "https://api.openai.com/v1",
+      "models": ["gpt-4o-mini"],
+      "priority": 10,
+      "weight": 10,
+      "timeout_ms": 60000,
+      "auth": {
+        "key_env": "OPENAI_API_KEY"
+      }
+    }
+  ]
+}

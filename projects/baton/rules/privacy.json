@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "version": "2026.12.1",
+  "rules": [
+    {
+      "kind": "PRIVATE_KEY",
+      "pattern": "(?P<secret>-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----)"
+    },
+    {
+      "kind": "BEARER_TOKEN",
+      "pattern": "(?i)(?P<prefix>\\bBearer\\s+)(?P<secret>[A-Za-z0-9._~+/=-]{16,})"
+    },
+    {
+      "kind": "API_KEY",
+      "pattern": "(?P<secret>\\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}\\b)"
+    },
+    {
+      "kind": "GITHUB_TOKEN",
+      "pattern": "(?P<secret>\\bgh[pousr]_[A-Za-z0-9]{20,}\\b)"
+    },
+    {
+      "kind": "AWS_ACCESS_KEY",
+      "pattern": "(?P<secret>\\bAKIA[0-9A-Z]{16}\\b)"
+    },
+    {
+      "kind": "GOOGLE_API_KEY",
+      "pattern": "(?P<secret>\\bAIza[0-9A-Za-z_-]{30,}\\b)"
+    },
+    {
+      "kind": "SLACK_TOKEN",
+      "pattern": "(?P<secret>\\bxox[baprs]-[A-Za-z0-9-]{10,}\\b)"
+    },
+    {
+      "kind": "NPM_TOKEN",
+      "pattern": "(?P<secret>\\bnpm_[A-Za-z0-9]{20,}\\b)"
+    },
+    {
+      "kind": "EMAIL",
+      "pattern": "(?P<secret>\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b)"
+    }
+  ]
+}

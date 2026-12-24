@@ -5,7 +5,7 @@
   "target_repository": "fongap-labs/app-source",
   "release_key": "baton",
   "release_name": "Baton",
-  "release_notes": "Baton smart AI entitlement gateway.",
+  "release_notes": "Baton lightweight AI gateway with a Rust kernel and TypeScript console.",
   "license_expression": "MIT",
   "node_version_file": ".node-version",
   "python_version_file": "",
@@ -17,7 +17,7 @@
       "target": "x86_64-unknown-linux-gnu",
       "script": "scripts/build-desktop.mjs",
       "acceptance_script": "scripts/accept-desktop.mjs",
-      "setup_rust": false,
+      "setup_rust": true,
       "assets": ["Baton-desktop-linux-x64.tar.gz"],
       "attest_asset": "Baton-desktop-linux-x64.tar.gz"
     },
@@ -27,9 +27,19 @@
       "target": "x86_64-pc-windows-msvc",
       "script": "scripts/build-desktop.mjs",
       "acceptance_script": "scripts/accept-desktop.mjs",
-      "setup_rust": false,
+      "setup_rust": true,
       "assets": ["Baton-desktop-win-x64.zip"],
       "attest_asset": "Baton-desktop-win-x64.zip"
+    },
+    {
+      "id": "desktop-macos-arm64",
+      "runner_profile": "macos-build",
+      "target": "aarch64-apple-darwin",
+      "script": "scripts/build-desktop.mjs",
+      "acceptance_script": "scripts/accept-desktop.mjs",
+      "setup_rust": true,
+      "assets": ["Baton-desktop-macos-arm64.tar.gz"],
+      "attest_asset": "Baton-desktop-macos-arm64.tar.gz"
     },
     {
       "id": "docker-linux-x64",
@@ -46,6 +56,22 @@
       },
       "assets": ["Baton-linux-x64.oci"],
       "attest_asset": "Baton-linux-x64.oci"
+    },
+    {
+      "id": "docker-linux-arm64",
+      "runner_profile": "linux-standard",
+      "target": "aarch64-unknown-linux-gnu",
+      "script": "scripts/build-docker.mjs",
+      "setup_rust": false,
+      "packaging": {
+        "type": "container",
+        "platform": "linux",
+        "arch": "arm64",
+        "format": "oci",
+        "product": "Baton"
+      },
+      "assets": ["Baton-linux-arm64.oci"],
+      "attest_asset": "Baton-linux-arm64.oci"
     }
   ]
 }

@@ -1,0 +1,90 @@
+import type {
+  AgentConfigResult,
+  AppState,
+  LogsResponse,
+  MaskPreviewResult,
+  RouteDecision,
+} from "./types.js";
+
+export class ApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(code: string, status: number) {
+    super(code);
+    this.name = "ApiError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+interface ApiOptions {
+  method?: string;
+  body?: unknown;
+}
+
+export async function apiRequest<T>(path: string, options: ApiOptions = {}): Promise<T> {
+  const method = options.method ?? "GET";
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  if (method !== "GET" && method !== "HEAD") headers["X-Baton-CSRF"] = "1";
+  const response = await fetch(path, {
+    method,
+    headers,
+    credentials: "same-origin",
+    ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+  });
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {}
+  if (!response.ok) {
+    const code = extractCode(payload) ?? `HTTP_${response.status}`;
+    throw new ApiError(code, response.status);
+  }
+  return payload as T;
+}
+
+function extractCode(payload: unknown): string | null {
+  if (payload === null || typeof payload !== "object") return null;
+  const record = payload as Record<string, unknown>;
+  if (typeof record.code === "string") return record.code;
+  const error = record.error;
+  if (error !== null && typeof error === "object") {
+    const nested = error as Record<string, unknown>;
+    if (typeof nested.code === "string") return nested.code;
+  }
+  return null;
+}
+
+export async function fetchSessionStatus(): Promise<{ authenticated: boolean }> {
+  return apiRequest<{ authenticated: boolean }>("/api/session");
+}
+
+export async function login(token: string): Promise<void> {
+  await apiRequest<{ authenticated: boolean }>("/api/session", { method: "POST", body: { token } });
+}
+
+export async function logout(): Promise<void> {
+  await apiRequest<void>("/api/session", { method: "DELETE" });
+}
+
+export async function fetchState(): Promise<AppState> {
+  return apiRequest<AppState>("/api/state");
+}
+
+export async function fetchLogs(limit = 100): Promise<LogsResponse> {
+  return apiRequest<LogsResponse>(`/api/logs?limit=${encodeURIComponent(String(limit))}`);
+}
+
+export async function previewRoute(model: string): Promise<RouteDecision> {
+  return apiRequest<RouteDecision>("/api/route-preview", { method: "POST", body: { model } });
+}
+
+export async function previewMask(text: string): Promise<MaskPreviewResult> {
+  return apiRequest<MaskPreviewResult>("/api/mask-preview", { method: "POST", body: { text } });
+}
+
+export async function generateAgentConfig(protocol: string): Promise<AgentConfigResult> {
+  return apiRequest<AgentConfigResult>("/api/agent-config", { method: "POST", body: { protocol } });
+}
