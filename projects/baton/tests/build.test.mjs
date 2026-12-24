@@ -219,6 +219,10 @@ test("docker build script invokes buildx for OCI output and reports missing Dock
     assert.ok(calls[1].args.includes("BATON_VERSION=1.2.3"));
     assert.ok(calls[1].args.some((argument) => argument.endsWith("Dockerfile")));
     assert.deepEqual(calls[2].args, ["buildx", "rm", "--force", calls[0].args[3]]);
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(outputDir, ".packaging", "recipe.json"), "utf8")),
+      { input: "Baton-linux-x64.oci", output: "Baton-linux-x64.oci" }
+    );
 
     assert.throws(
       () =>
@@ -230,6 +234,8 @@ test("docker build script invokes buildx for OCI output and reports missing Dock
         }),
       /Docker Buildx builder creation failed: spawn docker ENOENT/
     );
+    assert.equal(existsSync(join(outputDir, ".packaging", "recipe.json")), false);
+    assert.equal(existsSync(join(outputDir, ".packaging", "Baton-linux-x64.oci")), false);
     const failedBuildCalls = [];
     assert.throws(
       () =>
@@ -249,6 +255,8 @@ test("docker build script invokes buildx for OCI output and reports missing Dock
       /Docker buildx failed: buildx unavailable/
     );
     assert.deepEqual(failedBuildCalls[2], ["buildx", "rm", "--force", failedBuildCalls[0][3]]);
+    assert.equal(existsSync(join(outputDir, ".packaging", "recipe.json")), false);
+    assert.equal(existsSync(join(outputDir, ".packaging", "Baton-linux-x64.oci")), false);
 
     assert.throws(
       () =>
