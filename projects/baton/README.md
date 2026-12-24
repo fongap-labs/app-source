@@ -31,3 +31,5 @@ P9 本地服务切片：回环 HTTP 服务（`src/server.mjs`）——提供 `/`
 P10 构建与发布清单切片：`release.manifest.json`（`root: projects/baton`、`release_key: baton`、`target_repository: fongap-labs/app-source`）声明 Desktop（Linux tar.gz / Windows zip）与 Docker（OCI）构建；`scripts/build-desktop.mjs` 纯 Node 产出可复现归档，`scripts/build-docker.mjs` 通过 `docker buildx` 输出 OCI 归档，`Dockerfile` 以非 root 运行服务。正式发布因缺少 `release-target` 权限记为 BLOCKED。
 
 P11 上游受控更新切片：`upstream.json` 固定上游 `yetone/magpie`（MIT）到不可变提交 `9758cb0e1c86b4b579481a3bff68958c8ce4877e`，更新策略为仅通过 PR；`THIRD_PARTY_NOTICES.md` 记录上游仓库、许可证与固定提交，当前未引入上游源码文件。
+
+P12 隐私安全切片：`scripts/privacy-check.mjs` 产品级隐私扫描并接入 `scripts/ci.mjs` 作为 CI 前置门禁——拒绝 `.env`、私钥/证书、凭据文件，以及源码中的私钥块、云/API Token 与本机用户目录路径。
