@@ -13,8 +13,9 @@ import {
 const productRoot = fileURLToPath(new URL("../..", import.meta.url));
 
 function tempRoot(prefix) {
-  const dir = mkdtempSync(join(productRoot, "target", `${prefix}-`));
-  return dir;
+  const base = join(productRoot, "target");
+  mkdirSync(base, { recursive: true });
+  return mkdtempSync(join(base, `${prefix}-`));
 }
 
 test("desktop install paths follow platform conventions", () => {
