@@ -1,0 +1,21 @@
+{
+  "schema_version": "1",
+  "operations": {
+    "ci": {
+      "jobs": [
+        {
+          "id": "linux",
+          "runner_profile": "linux-standard",
+          "command": [
+            "node",
+            "{target_root}/projects/baton/scripts/ci.mjs"
+          ],
+          "timeout_minutes": 30,
+          "capability_requests": [
+            "source.read"
+          ]
+        }
+      ]
+    }
+  }
+}
