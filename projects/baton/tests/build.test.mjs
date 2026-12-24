@@ -264,6 +264,25 @@ test("docker build script invokes buildx for OCI output and reports missing Dock
         }),
       /Docker buildx failed: original build error/
     );
+
+    assert.throws(
+      () =>
+        buildDocker({
+          target: "x86_64-unknown-linux-gnu",
+          version: "1.2.3",
+          outputDir,
+          spawn: (_command, args) => {
+            if (args[1] === "create") return { status: 0, stdout: "", stderr: "" };
+            if (args[1] === "build") {
+              const output = args.find((argument) => argument.startsWith("type=oci,dest="));
+              writeFileSync(output.slice("type=oci,dest=".length), "oci-archive");
+              return { status: 0, stdout: "", stderr: "" };
+            }
+            throw new Error("cleanup process failed");
+          },
+        }),
+      /Docker Buildx builder cleanup failed: cleanup process failed/
+    );
   });
 });
 
