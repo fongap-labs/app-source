@@ -35,3 +35,5 @@ P11 上游受控更新切片：`upstream.json` 固定上游 `yetone/magpie`（MI
 P12 隐私安全切片：`scripts/privacy-check.mjs` 产品级隐私扫描并接入 `scripts/ci.mjs` 作为 CI 前置门禁——拒绝 `.env`、私钥/证书、凭据文件，以及源码中的私钥块、云/API Token 与本机用户目录路径。
 
 P13 真实上游转发切片：`src/forwarder.mjs` 通过真实 HTTP 将脱敏后的请求转发到配置的上游 provider，支持超时、网络错误、429/5xx 回退、4xx 直返、响应还原与上游配置校验；`src/server.mjs` 的 `/v1/chat/completions` 与 `/v1/messages` 接入网关转发（1 MiB 请求上限、无效 JSON 400、未配置 503）。测试使用本地回环 mock 上游完成真实 HTTP 端到端验证。
+
+P14 Magpie 网关经验吸收切片：参考固定提交 `9758cb0e1c86b4b579481a3bff68958c8ce4877e` 的网关路由与故障切换设计，将上游超时延长到完整响应正文收齐；正文中途超时或断连时，记录失败并尝试下一个 provider。实现为 Baton 原生代码，没有复制 Magpie 源码。
