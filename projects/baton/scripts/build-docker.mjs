@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -51,6 +51,7 @@ export function buildDocker({ target, version, outputDir, spawn = spawnSync }) {
   }
   mkdirSync(outputDir, { recursive: true });
   const stagingDir = join(outputDir, ".packaging");
+  rmSync(stagingDir, { recursive: true, force: true });
   mkdirSync(stagingDir, { recursive: true });
   const assetPath = join(stagingDir, ASSET_NAME);
   const builder = `baton-release-${process.pid}`;

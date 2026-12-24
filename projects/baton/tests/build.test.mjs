@@ -234,6 +234,8 @@ test("docker build script invokes buildx for OCI output and reports missing Dock
         }),
       /Docker Buildx builder creation failed: spawn docker ENOENT/
     );
+    assert.equal(existsSync(join(outputDir, ".packaging", "recipe.json")), false);
+    assert.equal(existsSync(join(outputDir, ".packaging", "Baton-linux-x64.oci")), false);
     const failedBuildCalls = [];
     assert.throws(
       () =>
@@ -253,6 +255,8 @@ test("docker build script invokes buildx for OCI output and reports missing Dock
       /Docker buildx failed: buildx unavailable/
     );
     assert.deepEqual(failedBuildCalls[2], ["buildx", "rm", "--force", failedBuildCalls[0][3]]);
+    assert.equal(existsSync(join(outputDir, ".packaging", "recipe.json")), false);
+    assert.equal(existsSync(join(outputDir, ".packaging", "Baton-linux-x64.oci")), false);
 
     assert.throws(
       () =>
