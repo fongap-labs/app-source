@@ -20,4 +20,6 @@ P4 品牌切片：品牌 Token（`src/tokens.mjs`，品牌色 `#2458CC`）与应
 
 P5 API 网关切片：网关请求核心（`src/gateway.mjs`）——校验 POST 路径（`/v1/chat/completions`、`/v1/messages`）、`api-gateway` 权益、请求体与消息结构，经脱敏器处理消息后调用智能分流返回主路由与回退目标，失败按 400/403/404/405/503 结构化拒绝。
 
+P6 中英文切片：国际化词典（`src/i18n.mjs`）——支持 `zh-CN` 与 `en`，键集一致校验、语言变体归一化、未知语言回退默认语言、参数插值与缺失键/参数 fail-closed。
+
 `release.manifest.json` 将在首个真实 Desktop/Docker 构建切片按 Action Worker 发布合同补充。
