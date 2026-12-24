@@ -22,4 +22,6 @@ P5 API 网关切片：网关请求核心（`src/gateway.mjs`）——校验 POST
 
 P6 中英文切片：国际化词典（`src/i18n.mjs`）——支持 `zh-CN` 与 `en`，键集一致校验、语言变体归一化、未知语言回退默认语言、参数插值与缺失键/参数 fail-closed。
 
+P7 Agent 接入切片：Agent 连接配置（`src/agents.mjs`）——为 OpenAI / Anthropic / Gemini 兼容客户端生成环境变量，仅允许回环网关地址、拒绝内嵌凭据与非根路径、校验本地占位 Key。
+
 `release.manifest.json` 将在首个真实 Desktop/Docker 构建切片按 Action Worker 发布合同补充。
