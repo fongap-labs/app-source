@@ -5,6 +5,6 @@
   "license": "MIT",
   "description": "Baton lightweight AI gateway",
   "engines": {
-    "node": ">=24.0.0"
+    "node": "24.24.0"
   }
 }
