@@ -1,6 +1,6 @@
-# Baton v0.1.0 交付状态与验收门禁
+# Baton 交付状态与验收门禁
 
-本文件记录当前已取得的真实证据与仍需外部环境完成的门禁。状态仅按实际运行结果标记。
+本文件记录当前已取得的真实证据与仍需外部环境完成的门禁。状态仅按实际运行结果标记。源码版本号为占位 `0.0.0`，正式版本由中央 Release 的 `requested_version` 通过 `--version` / `BATON_VERSION` 注入。
 
 ## 已通过（本地真实运行证据）
 
@@ -20,18 +20,18 @@
 
 | 门禁 | 当前状态 | 所需真实环境与验收方式 |
 | --- | --- | --- |
-| Docker amd64/arm64 实机构建与运行 | BLOCKED（本机无 Docker） | 在安装 Docker Buildx 的环境执行 `node scripts/build-docker.mjs --target x86_64-unknown-linux-gnu --version 0.1.0 --output-dir out` 与 `--target aarch64-unknown-linux-gnu`；解包/加载 OCI 后运行容器，验证非 root、`/healthz`、控制台中英文/主题、管理鉴权、网关密钥、无 Node/Go/Tauri 进程、数据卷持久化与信号优雅退出 |
+| Docker amd64/arm64 实机构建与运行 | BLOCKED（本机无 Docker） | 在安装 Docker Buildx 的环境执行 `node scripts/build-docker.mjs --target x86_64-unknown-linux-gnu --version <requested_version> --output-dir out` 与 `--target aarch64-unknown-linux-gnu`；解包/加载 OCI 后运行容器，验证非 root、`/healthz`、控制台中英文/主题、管理鉴权、网关密钥、无 Node/Go/Tauri 进程、数据卷持久化与信号优雅退出 |
 | Docker 内隐私/取消/权限验收 | BLOCKED（依赖 Docker 环境） | 容器内配置 mock 上游执行脱敏命中、SSE 断连取消、未授权 API 拒绝与健康检查 |
 | macOS 构建/运行/签名/公证 | WAITING_APPROVAL（无 macOS 与签名凭据） | 在 macOS runner 执行 `desktop-macos-arm64` 的 build/acceptance，核对 `codesign --verify --deep --strict`、`spctl` 与 notarization 票据 |
 | Linux Desktop 实机 | BLOCKED（本机为 Windows 且无 Docker/WSL） | 在 Linux 桌面/CI 运行 linux 归档 `accept-desktop.mjs` 并验证启动、控制台、卸载/数据保留 |
 | 系统凭据库集成 | PARTIAL（Windows 已实测，macOS/Linux 待实机） | 已接入 `keyring` 4.2：Windows Credential Manager 真实凭证验证管理令牌、网关密钥与上游 Authorization 注入，错误环境变量值被拒绝（`delivery-status.md`）；macOS Keychain、Linux Secret Service 需在对应平台再次运行相同验收 |
 | Desktop 单实例/开机启动 | PARTIAL（Windows 已实测，macOS/Linux 待实机） | 已实现同数据目录 OS 文件锁（`fs2`），真实启动第二实例输出锁定错误并以 73 退出，首实例 `/healthz` 200；`--install-autostart`/`--uninstall-autostart` 在 Windows `BATON_AUTOSTART_DIR` 覆盖目录真实写入并删除 `Baton.cmd`（含正确可执行与 `--config` 参数）；macOS LaunchAgent 与 Linux `.desktop` 计划生成有单元测试，需平台实机验证 |
 | Desktop 安装/卸载脚本 | PARTIAL（Windows 端到端已实测，其余平台待实机） | 归档随附 `scripts/install-desktop.mjs`、`uninstall-desktop.mjs`、`desktop-install.mjs`；Windows 归档实测：安装复制二进制并写清单、`--autostart` 调用已安装二进制生成 `Baton.cmd`、卸载默认保留 `ledger.json` 并移除二进制/清单/开机启动项、重装后 `--purge-data` 删除数据目录；清单路径逃逸校验有测试。Linux/macOS 路径与安装计划有单元测试，需实机验证 |
-| 更新器（清单检查、校验下载与自动替换） | PARTIAL（本地/未签名实跑通过，远程签名发布待密钥） | 借鉴 ClashEdge 策略实现：远程 HTTPS 清单 Minisign 验签与 Release URL 前缀白名单（缺内置公钥/前缀失败关闭）、最高版本回滚保护、`check` SHA-256 校验暂存、`apply` 支持 zip/tar.gz 安全解析（条目/大小上限、路径校验、VERSION 与清单一致）、安装清单版本更新、事务日志与启动恢复、失败不破坏旧二进制。4 个 `tests/update.rs` + 4 个 `tests/update_apply.rs` 通过；本地 CLI 实跑 apply 替换二进制并更新清单版本、回滚清单被拒绝且旧二进制保持不变。真实 Minisign 签名远程清单/正式发布制品待发布密钥与最终发布流程验证；系统托盘、图形安装向导与图形自动更新交互尚未实现 |
-| Desktop 图形安装向导 | PARTIAL（本地网页向导已实现/测试，原生 GUI 与平台实机待验证） | `scripts/installer-wizard.mjs` 仅监听回环地址，回环 + 随机令牌 + 严格 CSP 提供安装/卸载页面，调用同一安装逻辑（`--autostart`、默认保留数据、显式清除）；Node 测试覆盖无令牌拒绝、错误 Content-Type 拒绝、安装/卸载/保留数据/清除数据与平台打开浏览器命令；随归档分发。原生桌面窗口/托盘尚未实现 |
+| 更新器（清单检查、校验下载与自动替换） | PARTIAL（本地/未签名实跑通过，远程签名发布待密钥） | 借鉴 ClashEdge 策略实现：远程 HTTPS 清单 Minisign 验签与 Release URL 前缀白名单（缺内置公钥/前缀失败关闭）、最高版本回滚保护、`check` SHA-256 校验暂存、`apply` 支持 zip/tar.gz 安全解析（条目/大小上限、路径校验、VERSION 与清单一致）、安装清单版本更新、事务日志与启动恢复、失败不破坏旧二进制。4 个 `tests/update.rs` + 4 个 `tests/update_apply.rs` 通过；本地 CLI 实跑 apply 替换二进制并更新清单版本、回滚清单被拒绝且旧二进制保持不变。远程签名清单需发布密钥配置后实机验证；图形自动更新交互尚未实现 |
+| Desktop 图形安装向导 | PARTIAL（本地网页向导已实现/测试，原生 GUI 与平台实机待验证） | `scripts/installer-wizard.mjs` 仅监听回环地址，回环 + 随机令牌 + 严格 CSP 提供安装/卸载页面，调用同一安装逻辑（`--autostart`、默认保留数据、显式清除）；Node 测试覆盖无令牌拒绝、错误 Content-Type 拒绝、安装/卸载/保留数据/清除数据与平台打开浏览器命令；随归档分发。原生桌面窗口未实现，托盘见下一条 |
 | Desktop 系统托盘 | PARTIAL（Windows 实机启动验证，macOS/Linux 待实机） | Windows/macOS 使用 `tray-icon` + `tao` 事件循环（服务跑独立线程），Linux 使用 `ksni`（StatusNotifierItem/D-Bus）；菜单含打开控制台与退出；默认桌面启用、`--tray/--no-tray`/`BATON_TRAY` 可覆盖，托盘不可用时不阻断服务。Windows 实跑开启托盘模式，`/healthz` 返回 200 且无托盘创建错误；macOS/Linux 编译与实机托盘交互需在对应平台验证 |
-| 公共 CI 固定 Rust 工具链 | WAITING_APPROVAL（中央治理） | Action Worker 公共 CI 仅固定 Node/Python；需中央独立 PR 为 app-source 公共 CI 配置 Rust 1.100.1，Baton 发布构建已声明 `setup_rust: true` |
-| 正式 v0.1.0 发布 | WAITING_APPROVAL | 需通过中央 Release 构建/attestation/打包/发布门禁与标签规则，不伪造发布结果 |
+| 公共 CI 固定 Rust 工具链 | PASS（中央治理已具备） | Action Worker 中央 CI 固定 `AW_RUST_VERSION=1.100.1`（`policies/dependency-versions.json` 的 `tool:rust`），Baton 发布构建声明 `setup_rust: true`；Baton 的中央 Linux CI 已实际编译并运行 `cargo test --locked --all-targets` |
+| 正式 Release 发布 | WAITING_APPROVAL | 版本由中央 Release 请求 `requested_version` 决定（源码仅占位 `0.0.0`），例如用户请求 `0.1.0` 时构建/产物标为 `0.1.0`；需通过中央 Release 构建/attestation/打包/发布门禁与标签规则，不伪造发布结果 |
 
 ## 中央治理适配说明
 

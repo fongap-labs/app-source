@@ -1,5 +1,6 @@
 mod common;
 
+use baton::config::APP_VERSION;
 use baton::update::platform_key;
 use baton::update_apply::{ApplyOutcome, apply_update, recover_install};
 use common::TempDir;
@@ -103,7 +104,7 @@ async fn apply_replaces_binary_and_updates_install_manifest() {
     assert_eq!(
         outcome,
         ApplyOutcome::Replaced {
-            current: "0.1.0".to_string(),
+            current: APP_VERSION.to_string(),
             version: "0.2.0".to_string(),
             binary_path: binary.clone(),
         }

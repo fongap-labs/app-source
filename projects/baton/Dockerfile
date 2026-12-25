@@ -7,6 +7,8 @@ RUN node projects/baton/web/scripts/build.mjs
 
 FROM --platform=$BUILDPLATFORM rust:1.100.1-slim-bookworm AS builder
 ARG TARGETARCH
+ARG BATON_VERSION
+ENV BATON_VERSION=${BATON_VERSION}
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates gcc-aarch64-linux-gnu \
  && rm -rf /var/lib/apt/lists/*

@@ -50,6 +50,6 @@ if (cargoCheck.status !== 0) {
 }
 run("cargo", ["test", "--locked", "--all-targets"], {
   cwd: productRoot,
-  env: { ...process.env, BATON_VERSION: process.env.BATON_VERSION ?? "0.1.0" },
+  env: { ...process.env, BATON_VERSION: process.env.BATON_VERSION ?? "0.0.0" },
 });
 process.stdout.write("Baton CI passed.\n");

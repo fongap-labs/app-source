@@ -165,7 +165,19 @@ test("Dockerfile is multi-stage, non-root, and excludes Node from the production
   assert.match(dockerfile, /baton.*healthcheck/);
   assert.match(dockerfile, /cargo build --release --locked/);
   assert.match(dockerfile, /BATON_SKIP_WEB_BUILD=1/);
+  assert.match(dockerfile, /ARG BATON_VERSION/);
   assert.ok(existsSync(join(repoRoot, "LICENSE")));
+});
+
+test("source manifests keep placeholder versions and central builds inject the release version", () => {
+  const rootPackage = JSON.parse(readFileSync(join(productRoot, "package.json"), "utf8"));
+  const consolePackage = JSON.parse(readFileSync(join(productRoot, "web", "package.json"), "utf8"));
+  const cargoToml = readFileSync(join(productRoot, "Cargo.toml"), "utf8");
+  assert.equal(rootPackage.version, "0.0.0");
+  assert.equal(consolePackage.version, "0.0.0");
+  assert.match(cargoToml, /^version = "0\.0\.0"$/m);
+  assert.match(readFileSync(join(productRoot, "build.rs"), "utf8"), /BATON_VERSION/);
+  assert.match(readFileSync(join(productRoot, "scripts", "build-desktop.mjs"), "utf8"), /BATON_VERSION|buildBinary\(productRoot, target, version\)/);
 });
 
 test("prioritizes no Node runtime or frontend build artifacts in production package metadata", () => {
