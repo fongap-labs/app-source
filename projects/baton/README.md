@@ -62,10 +62,13 @@ $env:OPENAI_API_KEY = "your-upstream-key"
 ```text
 baton [--config <path>] [--host <address>] [--port <port>]
 baton healthcheck
+baton update check --manifest <path|url> [--output <file>]
 baton [--config <path>] --install-autostart | --uninstall-autostart
 baton --version
 baton --help
 ```
+
+自动更新检查读取版本化更新清单（`schema_version: 1`，含版本号和各平台制品的 URL/path 与 SHA-256），按平台键（如 `windows-x64`、`linux-arm64`、`macos-arm64`）选择制品并仅在新版本时提示；指定 `--output <file>` 时下载到暂存文件，写入前强制校验 SHA-256，校验失败或目标已存在会失败关闭且不留下目标文件。该命令只下载并校验制品，不覆盖正在运行的可执行文件；实际替换由安装/升级流程完成。
 
 同一数据目录只允许一个 Baton 实例（操作系统文件锁，异常退出后自动释放），重复启动会以退出码 73 拒绝。开机启动由用户主动执行 `--install-autostart` 启用：Windows 写入当前用户 Startup 目录的 `Baton.cmd`，macOS 写入 `~/Library/LaunchAgents/com.fongap.baton.plist`，Linux 写入 `~/.config/autostart/baton.desktop`；`--uninstall-autostart` 只移除该入口，不删除配置与数据。设置 `BATON_AUTOSTART_DIR` 可覆盖目标目录（用于便携部署或验收）。
 

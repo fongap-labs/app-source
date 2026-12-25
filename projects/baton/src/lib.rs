@@ -8,3 +8,4 @@ pub mod forward;
 pub mod privacy;
 pub mod server;
 pub mod storage;
+pub mod update;
