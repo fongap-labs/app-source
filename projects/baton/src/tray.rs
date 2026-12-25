@@ -165,7 +165,7 @@ pub async fn spawn_tray(port: Arc<AtomicU16>) -> Result<(), String> {
             vec![
                 StandardItem {
                     label: "Open Baton console".to_string(),
-                    activate: Box::new(|this: &mut Self| {
+                    activate: Box::new(|this: &mut Self, _| {
                         open_console(this.port.load(Ordering::SeqCst));
                     }),
                     ..Default::default()
@@ -174,7 +174,7 @@ pub async fn spawn_tray(port: Arc<AtomicU16>) -> Result<(), String> {
                 KsniMenuItem::Separator,
                 StandardItem {
                     label: "Quit Baton".to_string(),
-                    activate: Box::new(|_| std::process::exit(0)),
+                    activate: Box::new(|_, _| std::process::exit(0)),
                     ..Default::default()
                 }
                 .into(),
