@@ -46,6 +46,11 @@ Baton 的 Rust 依赖通过 `Cargo.lock` 固定版本，前端构建依赖通过
 - Regex — MIT OR Apache-2.0
 - Tracing / Tracing Subscriber — MIT
 - keyring / keyring-core（及 windows-native-keyring-store、apple-native-keyring-store、zbus-secret-service-keyring-store、zbus）— MIT OR Apache-2.0（zbus 为 MIT）
+- base64 — MIT OR Apache-2.0
+- flate2 — MIT OR Apache-2.0
+- minisign-verify — MIT
+- tar — MIT OR Apache-2.0
+- zip — MIT（含 zopfli Apache-2.0）
 - TypeScript（仅开发与构建期）— Apache-2.0
 - Node.js（仅构建与测试期，不进入生产镜像/Desktop 产物）— MIT 及其他开源许可
 

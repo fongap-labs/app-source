@@ -1,4 +1,5 @@
 use crate::config::APP_VERSION;
+use base64::{Engine as _, engine::general_purpose};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -10,8 +11,13 @@ use std::time::Duration;
 
 const MANIFEST_SCHEMA_VERSION: u32 = 1;
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
+const MAX_SIGNATURE_BYTES: usize = 4096;
 const MAX_ARTIFACT_BYTES: u64 = 512 * 1024 * 1024;
 const FETCH_TIMEOUT_SECS: u64 = 30;
+const UPDATE_PUBLIC_KEY: Option<&str> = option_env!("BATON_UPDATE_PUBKEY");
+const UPDATE_URL_PREFIX: Option<&str> = option_env!("BATON_UPDATE_URL_PREFIX");
+const ENV_UPDATE_STATE_FILE: &str = "BATON_UPDATE_STATE_FILE";
+const ENV_DATA_DIR: &str = "BATON_DATA_DIR";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -186,11 +192,192 @@ async fn load_manifest_bytes(source: &str) -> Result<Vec<u8>, String> {
     }
 }
 
+fn parse_update_pubkey(raw: &str) -> Result<minisign_verify::PublicKey, String> {
+    let trimmed = raw.trim();
+    if let Ok(key) = minisign_verify::PublicKey::from_base64(trimmed) {
+        return Ok(key);
+    }
+    if let Ok(key) = minisign_verify::PublicKey::decode(trimmed) {
+        return Ok(key);
+    }
+    let cleaned: String = trimmed
+        .chars()
+        .filter(|character| !character.is_whitespace())
+        .collect();
+    let bytes = general_purpose::STANDARD
+        .decode(&cleaned)
+        .or_else(|_| general_purpose::STANDARD_NO_PAD.decode(&cleaned))
+        .map_err(|_| "invalid update public key encoding".to_string())?;
+    let text = String::from_utf8(bytes).map_err(|_| "invalid update public key".to_string())?;
+    minisign_verify::PublicKey::decode(text.trim())
+        .map_err(|_| "invalid update public key".to_string())
+}
+
+pub fn verify_manifest_signature(
+    pubkey_b64: &str,
+    manifest_bytes: &[u8],
+    signature_text: &str,
+) -> Result<(), String> {
+    if pubkey_b64.trim().is_empty() {
+        return Err("update signing public key is not configured".to_string());
+    }
+    let key = parse_update_pubkey(pubkey_b64)?;
+    let signature = minisign_verify::Signature::decode(signature_text)
+        .map_err(|_| "invalid update manifest signature".to_string())?;
+    match key.verify(manifest_bytes, &signature, false) {
+        Ok(()) => Ok(()),
+        Err(minisign_verify::Error::UnexpectedAlgorithm) => key
+            .verify(manifest_bytes, &signature, true)
+            .map_err(|_| "update manifest signature verification failed".to_string()),
+        Err(_) => Err("update manifest signature verification failed".to_string()),
+    }
+}
+
+async fn fetch_signature_text(source: &str) -> Result<String, String> {
+    let signature_url = format!("{source}.minisig");
+    let response = http_client()?
+        .get(signature_url)
+        .send()
+        .await
+        .map_err(|_| "unable to fetch update manifest signature".to_string())?;
+    if !response.status().is_success() {
+        return Err("update manifest signature request failed".to_string());
+    }
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_SIGNATURE_BYTES as u64)
+    {
+        return Err("update manifest signature is too large".to_string());
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|_| "unable to read update manifest signature".to_string())?;
+    if bytes.len() > MAX_SIGNATURE_BYTES {
+        return Err("update manifest signature is too large".to_string());
+    }
+    String::from_utf8(bytes.to_vec())
+        .map_err(|_| "update manifest signature is not UTF-8".to_string())
+}
+
+pub fn validate_artifact_urls(manifest: &UpdateManifest, prefix: &str) -> Result<(), String> {
+    if prefix.trim().is_empty() {
+        return Err("update artifact url prefix is not configured".to_string());
+    }
+    if manifest
+        .artifacts
+        .values()
+        .any(|artifact| !artifact.url.starts_with(prefix))
+    {
+        return Err("update artifact url is outside the allowed release path".to_string());
+    }
+    Ok(())
+}
+
 pub async fn fetch_manifest(source: &str) -> Result<UpdateManifest, String> {
+    let remote = is_http_source(source);
+    let public_key = UPDATE_PUBLIC_KEY.unwrap_or("");
+    let prefix = UPDATE_URL_PREFIX.unwrap_or("");
+    if remote {
+        if public_key.trim().is_empty() {
+            return Err("remote updates require a built-in update signing public key".to_string());
+        }
+        if prefix.trim().is_empty() {
+            return Err("remote updates require a built-in artifact url prefix".to_string());
+        }
+    }
     let bytes = load_manifest_bytes(source).await?;
     let text =
         std::str::from_utf8(&bytes).map_err(|_| "update manifest is not UTF-8".to_string())?;
-    parse_manifest(text)
+    let manifest = parse_manifest(text)?;
+    if remote {
+        let signature = fetch_signature_text(source).await?;
+        verify_manifest_signature(public_key, &bytes, &signature)?;
+        validate_artifact_urls(&manifest, prefix)?;
+    }
+    Ok(manifest)
+}
+
+pub fn evaluate_rollback(seen: Option<&str>, candidate: &str) -> Result<String, String> {
+    let candidate_version = parse_version(candidate)?;
+    let seen_version = match seen {
+        Some(value) => Some(parse_version(value)?),
+        None => None,
+    };
+    if let Some(seen_version) = seen_version {
+        if candidate_version < seen_version {
+            return Err(
+                "update manifest is older than a previously seen version (rollback rejected)"
+                    .to_string(),
+            );
+        }
+    }
+    let record = match (seen, seen_version) {
+        (Some(seen), Some(seen_version)) if seen_version >= candidate_version => seen.to_string(),
+        _ => candidate.to_string(),
+    };
+    Ok(record)
+}
+
+fn update_state_path() -> PathBuf {
+    if let Ok(value) = std::env::var(ENV_UPDATE_STATE_FILE) {
+        if !value.trim().is_empty() {
+            return PathBuf::from(value.trim());
+        }
+    }
+    if let Ok(value) = std::env::var(ENV_DATA_DIR) {
+        if !value.trim().is_empty() {
+            return PathBuf::from(value.trim()).join("update-state.json");
+        }
+    }
+    let base = std::env::var_os("APPDATA")
+        .or_else(|| std::env::var_os("XDG_DATA_HOME"))
+        .or_else(|| std::env::var_os("HOME"))
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    base.join("Baton").join("update-state.json")
+}
+
+pub fn guard_against_rollback(version: &str) -> Result<(), String> {
+    guard_against_rollback_at(version, &update_state_path())
+}
+
+pub fn guard_against_rollback_at(version: &str, path: &Path) -> Result<(), String> {
+    let seen = fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| {
+            value
+                .get("highest_version")
+                .and_then(|entry| entry.as_str())
+                .map(ToString::to_string)
+        });
+    let record = evaluate_rollback(seen.as_deref(), version)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|_| "unable to create update state directory".to_string())?;
+    }
+    let temporary = path.with_file_name(format!(
+        ".{}.{}.tmp",
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("update-state.json"),
+        std::process::id()
+    ));
+    let body = serde_json::json!({ "highest_version": record }).to_string();
+    {
+        let mut file =
+            File::create(&temporary).map_err(|_| "unable to write update state".to_string())?;
+        file.write_all(body.as_bytes())
+            .map_err(|_| "unable to write update state".to_string())?;
+        file.sync_all()
+            .map_err(|_| "unable to flush update state".to_string())?;
+    }
+    if path.exists() {
+        let _ = fs::remove_file(path);
+    }
+    fs::rename(&temporary, path).map_err(|_| "unable to persist update state".to_string())
 }
 
 fn partial_path(destination: &Path) -> Result<PathBuf, String> {
@@ -321,7 +508,7 @@ pub async fn fetch_artifact(source: &str, sha256: &str, destination: &Path) -> R
 
 fn update_help() {
     println!(
-        "Baton {APP_VERSION} updater\n\nUsage: baton update check --manifest <path|url> [--output <file>]\n\nOptions:\n  --manifest <source>  Update manifest JSON file or HTTPS URL\n  --output <file>      Download and SHA-256 verify the matching artifact without overwriting the running binary\n  --help               Print update command help"
+        "Baton {APP_VERSION} updater\n\nUsage: baton update check --manifest <path|url> [--output <file>]\n       baton update apply --manifest <path|url> [--install-dir <dir>]\n\nOptions:\n  --manifest <source>  Update manifest JSON file or HTTPS URL (remote manifests require a Minisign signature)\n  --output <file>      Download and SHA-256 verify the matching artifact without overwriting the running binary\n  --install-dir <dir>  Installation directory for update apply (default: inferred from installed binary)\n  --help               Print update command help"
     );
 }
 
@@ -370,6 +557,7 @@ pub async fn run_cli(args: &[String]) -> Result<(), String> {
     }
     let (manifest_source, output) = parse_update_args(args)?;
     let manifest = fetch_manifest(&manifest_source).await?;
+    guard_against_rollback(&manifest.version)?;
     let platform = platform_key()?;
     let plan = select_update(&manifest, &platform, APP_VERSION)?;
     let Some(plan) = plan else {

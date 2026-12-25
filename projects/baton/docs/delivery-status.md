@@ -6,7 +6,7 @@
 
 | 项目 | 状态 | 证据 |
 | --- | --- | --- |
-| Rust 唯一网关内核 | PASS | `cargo test --locked --all-targets` 46 个测试（43 集成 + 3 单元）通过；`cargo clippy --locked --all-targets -- -D warnings` 通过；`cargo fmt --check` 通过；`node scripts/ci.mjs` 通过 |
+| Rust 唯一网关内核 | PASS | `cargo test --locked --all-targets` 51 个测试（48 集成 + 3 单元）通过；`cargo clippy --locked --all-targets -- -D warnings` 通过；`cargo fmt --check` 通过；`node scripts/ci.mjs` 通过 |
 | TypeScript 控制台 | PASS | `npm --prefix web run typecheck`、`node web/scripts/build.mjs`、13 个 Node 测试通过；Rust 编译期内嵌静态资源 |
 | 协议与流式 | PASS | 同/跨协议 OpenAI、Anthropic、Gemini 请求/响应/SSE 转换；取消传播、工具调用、用量、脱敏还原测试 |
 | 安全与隐私 | PASS | 管理鉴权/Cookie CSRF/Host/Origin/CSP、凭据引用、脱敏失败关闭、TLS 自定义 CA、HTTP 代理、并发上限测试；详见 `docs/security.md` |
@@ -27,8 +27,8 @@
 | 系统凭据库集成 | PARTIAL（Windows 已实测，macOS/Linux 待实机） | 已接入 `keyring` 4.2：Windows Credential Manager 真实凭证验证管理令牌、网关密钥与上游 Authorization 注入，错误环境变量值被拒绝（`delivery-status.md`）；macOS Keychain、Linux Secret Service 需在对应平台再次运行相同验收 |
 | Desktop 单实例/开机启动 | PARTIAL（Windows 已实测，macOS/Linux 待实机） | 已实现同数据目录 OS 文件锁（`fs2`），真实启动第二实例输出锁定错误并以 73 退出，首实例 `/healthz` 200；`--install-autostart`/`--uninstall-autostart` 在 Windows `BATON_AUTOSTART_DIR` 覆盖目录真实写入并删除 `Baton.cmd`（含正确可执行与 `--config` 参数）；macOS LaunchAgent 与 Linux `.desktop` 计划生成有单元测试，需平台实机验证 |
 | Desktop 安装/卸载脚本 | PARTIAL（Windows 端到端已实测，其余平台待实机） | 归档随附 `scripts/install-desktop.mjs`、`uninstall-desktop.mjs`、`desktop-install.mjs`；Windows 归档实测：安装复制二进制并写清单、`--autostart` 调用已安装二进制生成 `Baton.cmd`、卸载默认保留 `ledger.json` 并移除二进制/清单/开机启动项、重装后 `--purge-data` 删除数据目录；清单路径逃逸校验有测试。Linux/macOS 路径与安装计划有单元测试，需实机验证 |
-| 更新器（清单检查与校验下载） | PARTIAL | `baton update check --manifest <path|url> [--output <file>]` 已实现：严格 schema/版本/平台键校验、SHA-256 校验下载、暂存文件原子落盘、目标已存在拒绝、校验失败清理且退出码 64；3 个集成测试 + 本地 CLI 实跑验证（更新可用、已是最新、校验成功、校验失败 `UPDATE_CHECKSUM_MISMATCH`）。自动替换运行中二进制/回滚/签名清单与托盘、图形安装向导尚未实现 |
-| Desktop 托盘/图形向导/自动替换 | 待实现/验证 | 系统托盘、图形安装向导与自动替换更新器尚未实现，需各平台实机及签名验收 |
+| 更新器（清单检查、校验下载与自动替换） | PARTIAL（本地/未签名实跑通过，远程签名发布待密钥） | 借鉴 ClashEdge 策略实现：远程 HTTPS 清单 Minisign 验签与 Release URL 前缀白名单（缺内置公钥/前缀失败关闭）、最高版本回滚保护、`check` SHA-256 校验暂存、`apply` 支持 zip/tar.gz 安全解析（条目/大小上限、路径校验、VERSION 与清单一致）、安装清单版本更新、事务日志与启动恢复、失败不破坏旧二进制。4 个 `tests/update.rs` + 4 个 `tests/update_apply.rs` 通过；本地 CLI 实跑 apply 替换二进制并更新清单版本、回滚清单被拒绝且旧二进制保持不变。真实 Minisign 签名远程清单/正式发布制品待发布密钥与最终发布流程验证；系统托盘、图形安装向导与图形自动更新交互尚未实现 |
+| Desktop 托盘/图形向导 | 待实现/验证 | 系统托盘与图形安装向导尚未实现，需先选定 GUI/托盘技术栈并在各平台实机验收 |
 | 公共 CI 固定 Rust 工具链 | WAITING_APPROVAL（中央治理） | Action Worker 公共 CI 仅固定 Node/Python；需中央独立 PR 为 app-source 公共 CI 配置 Rust 1.100.1，Baton 发布构建已声明 `setup_rust: true` |
 | 正式 v0.1.0 发布 | WAITING_APPROVAL | 需通过中央 Release 构建/attestation/打包/发布门禁与标签规则，不伪造发布结果 |
 

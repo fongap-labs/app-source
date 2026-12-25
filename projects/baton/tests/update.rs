@@ -1,6 +1,9 @@
 mod common;
 
-use baton::update::{fetch_artifact, fetch_manifest, parse_manifest, select_update};
+use baton::update::{
+    evaluate_rollback, fetch_artifact, fetch_manifest, parse_manifest, select_update,
+    validate_artifact_urls, verify_manifest_signature,
+};
 use common::TempDir;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -108,6 +111,39 @@ async fn updater_downloads_only_after_sha256_verification() {
         .expect("verified artifact");
     assert_eq!(written, bytes.len() as u64);
     assert_eq!(std::fs::read(&destination).expect("read staged"), bytes);
+}
+
+#[tokio::test]
+async fn updater_signature_prefix_and_rollback_fail_closed() {
+    let digest = "a".repeat(64);
+    let manifest = parse_manifest(
+        &json!({
+            "schema_version": 1,
+            "version": "0.2.0",
+            "artifacts": {
+                "windows-x64": {"url": "https://github.com/fongap-labs/app-source/releases/download/v0.2.0/Baton.zip", "sha256": digest}
+            }
+        })
+        .to_string(),
+    )
+    .expect("manifest");
+    validate_artifact_urls(
+        &manifest,
+        "https://github.com/fongap-labs/app-source/releases/download/",
+    )
+    .expect("allowed prefix");
+    assert!(validate_artifact_urls(&manifest, "").is_err());
+    assert!(validate_artifact_urls(&manifest, "https://example.invalid/").is_err());
+    assert!(verify_manifest_signature("", b"{}", "").is_err());
+    assert!(evaluate_rollback(None, "0.2.0").is_ok());
+    assert_eq!(evaluate_rollback(None, "0.2.0").unwrap(), "0.2.0");
+    assert_eq!(evaluate_rollback(Some("0.2.0"), "0.3.0").unwrap(), "0.3.0");
+    assert_eq!(evaluate_rollback(Some("0.2.0"), "0.2.0").unwrap(), "0.2.0");
+    assert!(evaluate_rollback(Some("0.2.0"), "0.1.9").is_err());
+    let error = fetch_manifest("https://example.invalid/manifest.json")
+        .await
+        .expect_err("remote update must fail closed without built-in public key");
+    assert!(error.contains("public signing key") || error.contains("signing public key"));
 }
 
 #[tokio::test]
