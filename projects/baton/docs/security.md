@@ -18,6 +18,7 @@
 | 存储完整性 | 原子临时文件 + `sync_all` + rename；私密目录/文件权限；写入前校验大小；台账损坏时回退备份并移走损坏文件；配置保存前备份（旧版含明文凭据的配置不自动复制备份） | `config_save_creates_backup`、`session_status_and_config_api_are_bounded_and_backed_up` |
 | 协议流完整性 | SSE 事件分帧支持 CRLF/LF；终端事件校验（OpenAI `[DONE]`、Anthropic `message_stop`、Gemini `finishReason`）；首事件后不重放；中途失败发送协议错误事件并记录错误码；跨协议流转换有状态、无静默截断 | `streaming_sse_unmasks_split_placeholders_and_records_usage`、`cross_protocol_streaming_openai_inbound_from_anthropic_upstream`、`cross_protocol_streaming_anthropic_inbound_from_openai_upstream_with_tools`、`cross_protocol_streaming_gemini_inbound_from_openai_upstream` |
 | 更新器完整性 | 借鉴 ClashEdge 更新策略：远程清单 Minisign 验签（内置公钥）与 Release URL 前缀白名单；已见最高版本回滚拒绝；清单严格 schema/版本/平台键/SHA-256 校验；制品流式大小限制与先校验后落盘；`apply` 安全解析 zip/tar.gz（路径、条目数、大小上限）、校验归档 VERSION、替换前写事务日志、崩溃恢复优先新文件或旧备份，且不触碰数据目录 | `tests/update.rs`（清单失败关闭、回滚与验签/前缀校验、校验下载、篡改与目标存在拒绝）、`tests/update_apply.rs`（zip/tar.gz 替换、版本/校验失败关闭、回滚拒绝、崩溃恢复） |
+| 安装向导本地服务 | 仅绑定回环地址；随机会话令牌校验页面与 API；严格 CSP（nonce、禁止外链/框架）；仅接受 application/json 且限制请求体大小；安装/卸载复用同一逻辑，默认保留数据，清除需显式勾选 | `web/tests/wizard.test.mjs` |
 
 ## 执行证据
 

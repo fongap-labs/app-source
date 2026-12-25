@@ -191,7 +191,10 @@ baton --help
 ```text
 node scripts/install-desktop.mjs --source <解压目录> [--install-dir <目录>] [--data-dir <目录>] [--config <配置文件>] [--autostart]
 node scripts/uninstall-desktop.mjs [--install-dir <目录>] [--data-dir <目录>] [--purge-data]
+node scripts/installer-wizard.mjs [--source <解压目录>] [--install-dir <目录>] [--data-dir <目录>] [--port <端口>] [--no-open]
 ```
+
+`installer-wizard.mjs` 启动仅监听回环地址的本地网页安装向导（随机会话令牌、严格 CSP、仅接受 JSON POST），用默认浏览器完成安装/卸载与开机启动勾选；默认不修改数据目录，只有显式勾选才会清除数据。
 
 安装脚本复制二进制并写入 `.baton-install.json` 清单；启用 `--autostart` 时调用已安装二进制的 `--install-autostart`。卸载脚本移除清单记录的二进制与开机启动项；仅当显式传入 `--purge-data` 且数据目录安全（非根目录、非用户主目录、不与安装目录重叠）时才删除数据目录。
 
