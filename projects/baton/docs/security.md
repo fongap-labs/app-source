@@ -17,6 +17,7 @@
 | 取消与资源释放 | SSE 下游断开触发 `tx.closed()`，drop 上游响应流；记录取消计数；流式空闲超时与整体尝试超时；有界日志/脱敏容量 | `client_disconnect_cancels_upstream_stream`、`streaming_sse_unmasks_split_placeholders_and_records_usage` |
 | 存储完整性 | 原子临时文件 + `sync_all` + rename；私密目录/文件权限；写入前校验大小；台账损坏时回退备份并移走损坏文件；配置保存前备份（旧版含明文凭据的配置不自动复制备份） | `config_save_creates_backup`、`session_status_and_config_api_are_bounded_and_backed_up` |
 | 协议流完整性 | SSE 事件分帧支持 CRLF/LF；终端事件校验（OpenAI `[DONE]`、Anthropic `message_stop`、Gemini `finishReason`）；首事件后不重放；中途失败发送协议错误事件并记录错误码；跨协议流转换有状态、无静默截断 | `streaming_sse_unmasks_split_placeholders_and_records_usage`、`cross_protocol_streaming_openai_inbound_from_anthropic_upstream`、`cross_protocol_streaming_anthropic_inbound_from_openai_upstream_with_tools`、`cross_protocol_streaming_gemini_inbound_from_openai_upstream` |
+| 更新器完整性 | 更新清单严格 schema/版本/平台键/SHA-256 格式校验；HTTP/本地制品限制最大体积；先写同目录暂存文件并边下载边哈希，校验通过才原子重命名；目标已存在拒绝覆盖；校验失败删除暂存并退出 64 | `tests/update.rs`（清单失败关闭、校验下载、篡改失败与目标存在拒绝） |
 
 ## 执行证据
 

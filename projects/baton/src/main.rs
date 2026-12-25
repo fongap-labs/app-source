@@ -90,7 +90,7 @@ fn parse_args(args: &[String]) -> Result<Option<Cli>, String> {
 
 fn print_help() {
     println!(
-        "Baton {APP_VERSION}\n\nUsage: baton [--config <path>] [--host <address>] [--port <port>]\n       baton healthcheck\n       baton [--config <path>] --install-autostart | --uninstall-autostart\n\nOptions:\n  --config <path>        Configuration file (default: BATON_CONFIG)\n  --host <address>       Listen address (default: 127.0.0.1)\n  --port <port>          Listen port (default: 8787)\n  --install-autostart    Enable login autostart for the current user\n  --uninstall-autostart  Remove the login autostart entry\n  --version              Print version\n  --help                 Print help"
+        "Baton {APP_VERSION}\n\nUsage: baton [--config <path>] [--host <address>] [--port <port>]\n       baton healthcheck\n       baton update check --manifest <path|url> [--output <file>]\n       baton [--config <path>] --install-autostart | --uninstall-autostart\n\nOptions:\n  --config <path>        Configuration file (default: BATON_CONFIG)\n  --host <address>       Listen address (default: 127.0.0.1)\n  --port <port>          Listen port (default: 8787)\n  --install-autostart    Enable login autostart for the current user\n  --uninstall-autostart  Remove the login autostart entry\n  --version              Print version\n  --help                 Print help"
     );
 }
 
@@ -125,6 +125,13 @@ async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("healthcheck") {
         std::process::exit(if healthcheck() { 0 } else { 1 });
+    }
+    if args.first().map(String::as_str) == Some("update") {
+        if let Err(message) = baton::update::run_cli(&args[1..]).await {
+            eprintln!("{message}");
+            std::process::exit(64);
+        }
+        return;
     }
     let filter = std::env::var(ENV_LOG).unwrap_or_else(|_| "info".to_string());
     let _ = tracing_subscriber::fmt()
