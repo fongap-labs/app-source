@@ -42,7 +42,7 @@ projects/baton/
 | 协议矩阵 | OpenAI / Anthropic / Gemini 三个方向同协议透传 + 跨协议转换（含流式） | 相同协议保留未知原生字段；跨协议未知/不可无损字段显式拒绝 |
 | 管理权限 | 管理令牌登录 → HttpOnly SameSite=Strict 会话 Cookie；与网关密钥分离 | REST 管理 API、Cookie 写操作 CSRF 标记、Bearer 直连支持 |
 | 交付 | Desktop 原生二进制归档（Win/Linux/macOS）+ Docker OCI（amd64/arm64） | `release.manifest.json` 声明，`setup_rust: true` 用于编出原生内核 |
-| 版本 | `0.1.0` | 首次正式版本目标；构建支持 `BATON_VERSION` 覆盖 |
+| 版本 | 源码占位 `0.0.0`，发布版本由中央 `requested_version` 注入 | 源码不固定发布版本号；`--version` 传入 `BATON_VERSION`，由 `build.rs` 编入二进制，`VERSION` 写入产物，Dockerfile 同样接收 `ARG BATON_VERSION` |
 
 ## P0 复用决策摘要
 
@@ -53,7 +53,7 @@ projects/baton/
 | `fongap-labs/ai-gateway` main `99c00378...` | REFERENCE_ONLY | 参考协议矩阵、错误归一、重试预算与测试向量；排除 Cloudflare Worker/D1/KV/Service Binding 架构 |
 | `yetone/magpie@9758cb0e...`（MIT） | REFERENCE_ONLY | 参考产品路由/故障/隐私/代理经验；未复制 Go 源码 |
 | `akaspyrean/clashedge@52f30f8d...`（GPL-3.0-only） | ADAPT | 借鉴 Clear Edge 紧凑布局、线框图标、状态核心、Sparkline、Segmented 控件与 Token 分层，按 Baton `#005A9C` 品牌与零框架 TypeScript 架构适配；不引入 Tauri/Mihomo/VPN 业务 |
-| `action-worker` main `32b67fa8...` | KEEP / 接入 | 复用发布契约、app-source grants、runner profiles；公共 CI Rust 工具链固定仍需中央治理适配 |
+| `action-worker` main `32b67fa8...` | KEEP / 接入 | 复用发布契约、app-source grants、runner profiles；中央 CI 固定 Rust 1.100.1 并实际编译/测试 Baton |
 
 ## 协议实现说明
 
