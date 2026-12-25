@@ -101,7 +101,7 @@ export function buildDesktop({ target, version, outputDir }) {
       data: readFileSync(binaryPath),
       mode: spec.binary.endsWith(".exe") ? 0o644 : 0o755,
     },
-    ...["desktop-install.mjs", "install-desktop.mjs", "uninstall-desktop.mjs"].map((name) => ({
+    ...["desktop-install.mjs", "install-desktop.mjs", "uninstall-desktop.mjs", "installer-wizard.mjs"].map((name) => ({
       name: `scripts/${name}`,
       data: readFileSync(join(productRoot, "scripts", name)),
       mode: 0o644,
