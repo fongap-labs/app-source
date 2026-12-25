@@ -63,12 +63,18 @@ $env:OPENAI_API_KEY = "your-upstream-key"
 baton [--config <path>] [--host <address>] [--port <port>]
 baton healthcheck
 baton update check --manifest <path|url> [--output <file>]
+baton update apply --manifest <path|url> [--install-dir <dir>]
 baton [--config <path>] --install-autostart | --uninstall-autostart
 baton --version
 baton --help
 ```
 
-自动更新检查读取版本化更新清单（`schema_version: 1`，含版本号和各平台制品的 URL/path 与 SHA-256），按平台键（如 `windows-x64`、`linux-arm64`、`macos-arm64`）选择制品并仅在新版本时提示；指定 `--output <file>` 时下载到暂存文件，写入前强制校验 SHA-256，校验失败或目标已存在会失败关闭且不留下目标文件。该命令只下载并校验制品，不覆盖正在运行的可执行文件；实际替换由安装/升级流程完成。
+自动更新策略借鉴 ClashEdge 的安全模型并适配 Baton 多平台清单：
+
+- 清单 `schema_version: 1`，含版本号和各平台键（如 `windows-x64`、`linux-arm64`、`macos-arm64`）的制品 URL/路径与 SHA-256。
+- 远程 HTTPS 清单强制内置 Minisign 公钥（构建期 `BATON_UPDATE_PUBKEY`）验签 `<清单 URL>.minisig`，并校验制品地址落在构建期允许的 Release 路径前缀（`BATON_UPDATE_URL_PREFIX`）；未内置公钥/前缀时远程更新失败关闭。本地文件清单仅用于离线/验收，不要求远程验签。
+- 记录已见最高版本（`BATON_UPDATE_STATE_FILE`、`BATON_DATA_DIR` 或默认数据目录的 `update-state.json`；apply 写入安装目录 `update-state.json`），拒绝旧版本清单回滚。
+- `check` 仅提示或下载暂存并校验 SHA-256；`apply` 还会校验归档 `VERSION` 与清单版本一致、限制压缩包条目数与大小、更新安装清单版本，并以同目录事务日志在替换前落盘，异常中断后启动时自动恢复新文件或旧备份；不修改用户数据目录。Windows 上运行中的可执行文件无法替换，需先停止 Baton 再执行 apply。
 
 同一数据目录只允许一个 Baton 实例（操作系统文件锁，异常退出后自动释放），重复启动会以退出码 73 拒绝。开机启动由用户主动执行 `--install-autostart` 启用：Windows 写入当前用户 Startup 目录的 `Baton.cmd`，macOS 写入 `~/Library/LaunchAgents/com.fongap.baton.plist`，Linux 写入 `~/.config/autostart/baton.desktop`；`--uninstall-autostart` 只移除该入口，不删除配置与数据。设置 `BATON_AUTOSTART_DIR` 可覆盖目标目录（用于便携部署或验收）。
 

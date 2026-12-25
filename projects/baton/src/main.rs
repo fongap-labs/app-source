@@ -90,7 +90,8 @@ fn parse_args(args: &[String]) -> Result<Option<Cli>, String> {
 
 fn print_help() {
     println!(
-        "Baton {APP_VERSION}\n\nUsage: baton [--config <path>] [--host <address>] [--port <port>]\n       baton healthcheck\n       baton update check --manifest <path|url> [--output <file>]\n       baton [--config <path>] --install-autostart | --uninstall-autostart\n\nOptions:\n  --config <path>        Configuration file (default: BATON_CONFIG)\n  --host <address>       Listen address (default: 127.0.0.1)\n  --port <port>          Listen port (default: 8787)\n  --install-autostart    Enable login autostart for the current user\n  --uninstall-autostart  Remove the login autostart entry\n  --version              Print version\n  --help                 Print help"
+        "Baton {APP_VERSION}\n\nUsage: baton [--config <path>] [--host <address>] [--port <port>]\n       baton healthcheck\n       baton update check --manifest <path|url> [--output <file>]
+       baton update apply --manifest <path|url> [--install-dir <dir>]\n       baton [--config <path>] --install-autostart | --uninstall-autostart\n\nOptions:\n  --config <path>        Configuration file (default: BATON_CONFIG)\n  --host <address>       Listen address (default: 127.0.0.1)\n  --port <port>          Listen port (default: 8787)\n  --install-autostart    Enable login autostart for the current user\n  --uninstall-autostart  Remove the login autostart entry\n  --version              Print version\n  --help                 Print help"
     );
 }
 
@@ -127,7 +128,12 @@ async fn main() {
         std::process::exit(if healthcheck() { 0 } else { 1 });
     }
     if args.first().map(String::as_str) == Some("update") {
-        if let Err(message) = baton::update::run_cli(&args[1..]).await {
+        let result = if args.get(1).map(String::as_str) == Some("apply") {
+            baton::update_apply::run_cli(&args[1..]).await
+        } else {
+            baton::update::run_cli(&args[1..]).await
+        };
+        if let Err(message) = result {
             eprintln!("{message}");
             std::process::exit(64);
         }
@@ -139,6 +145,20 @@ async fn main() {
         .with_writer(std::io::stderr)
         .json()
         .try_init();
+    if let Ok(executable) = std::env::current_exe() {
+        if let Some(bin_dir) = executable.parent() {
+            if bin_dir.file_name().and_then(|name| name.to_str()) == Some("bin") {
+                if let Some(install_dir) = bin_dir.parent() {
+                    if install_dir.join(".baton-update-journal.json").exists() {
+                        if let Err(error) = baton::update_apply::recover_install(install_dir) {
+                            eprintln!("{error}");
+                            std::process::exit(65);
+                        }
+                    }
+                }
+            }
+        }
+    }
     let cli = match parse_args(&args) {
         Ok(Some(cli)) => cli,
         Ok(None) => return,
