@@ -78,6 +78,8 @@ baton --help
 
 同一数据目录只允许一个 Baton 实例（操作系统文件锁，异常退出后自动释放），重复启动会以退出码 73 拒绝。开机启动由用户主动执行 `--install-autostart` 启用：Windows 写入当前用户 Startup 目录的 `Baton.cmd`，macOS 写入 `~/Library/LaunchAgents/com.fongap.baton.plist`，Linux 写入 `~/.config/autostart/baton.desktop`；`--uninstall-autostart` 只移除该入口，不删除配置与数据。设置 `BATON_AUTOSTART_DIR` 可覆盖目标目录（用于便携部署或验收）。
 
+桌面环境默认启用系统托盘（Windows/macOS 始终尝试；Linux 仅在存在 `DISPLAY`/`WAYLAND_DISPLAY` 时启用），可用 `--tray`/`--no-tray` 或 `BATON_TRAY=1/0` 显式控制。托盘菜单提供 “Open Baton console” 与 “Quit Baton”；托盘不可用时仅记录错误，不阻止网关服务启动。Windows/macOS 托盘使用 `tray-icon` + `tao` 事件循环（服务运行在独立线程），Linux 使用纯 Rust 的 `ksni`（StatusNotifierItem/D-Bus）。
+
 ## 配置
 
 参考 `config.example.json`。配置 schema 版本为 `1`，JSON 格式，未知字段会被拒绝。

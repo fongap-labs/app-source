@@ -29,7 +29,7 @@
 | Desktop 安装/卸载脚本 | PARTIAL（Windows 端到端已实测，其余平台待实机） | 归档随附 `scripts/install-desktop.mjs`、`uninstall-desktop.mjs`、`desktop-install.mjs`；Windows 归档实测：安装复制二进制并写清单、`--autostart` 调用已安装二进制生成 `Baton.cmd`、卸载默认保留 `ledger.json` 并移除二进制/清单/开机启动项、重装后 `--purge-data` 删除数据目录；清单路径逃逸校验有测试。Linux/macOS 路径与安装计划有单元测试，需实机验证 |
 | 更新器（清单检查、校验下载与自动替换） | PARTIAL（本地/未签名实跑通过，远程签名发布待密钥） | 借鉴 ClashEdge 策略实现：远程 HTTPS 清单 Minisign 验签与 Release URL 前缀白名单（缺内置公钥/前缀失败关闭）、最高版本回滚保护、`check` SHA-256 校验暂存、`apply` 支持 zip/tar.gz 安全解析（条目/大小上限、路径校验、VERSION 与清单一致）、安装清单版本更新、事务日志与启动恢复、失败不破坏旧二进制。4 个 `tests/update.rs` + 4 个 `tests/update_apply.rs` 通过；本地 CLI 实跑 apply 替换二进制并更新清单版本、回滚清单被拒绝且旧二进制保持不变。真实 Minisign 签名远程清单/正式发布制品待发布密钥与最终发布流程验证；系统托盘、图形安装向导与图形自动更新交互尚未实现 |
 | Desktop 图形安装向导 | PARTIAL（本地网页向导已实现/测试，原生 GUI 与平台实机待验证） | `scripts/installer-wizard.mjs` 仅监听回环地址，回环 + 随机令牌 + 严格 CSP 提供安装/卸载页面，调用同一安装逻辑（`--autostart`、默认保留数据、显式清除）；Node 测试覆盖无令牌拒绝、错误 Content-Type 拒绝、安装/卸载/保留数据/清除数据与平台打开浏览器命令；随归档分发。原生桌面窗口/托盘尚未实现 |
-| Desktop 托盘 | 待实现/验证 | 尚未选定托盘技术栈与实现，需各平台实机验收 |
+| Desktop 系统托盘 | PARTIAL（Windows 实机启动验证，macOS/Linux 待实机） | Windows/macOS 使用 `tray-icon` + `tao` 事件循环（服务跑独立线程），Linux 使用 `ksni`（StatusNotifierItem/D-Bus）；菜单含打开控制台与退出；默认桌面启用、`--tray/--no-tray`/`BATON_TRAY` 可覆盖，托盘不可用时不阻断服务。Windows 实跑开启托盘模式，`/healthz` 返回 200 且无托盘创建错误；macOS/Linux 编译与实机托盘交互需在对应平台验证 |
 | 公共 CI 固定 Rust 工具链 | WAITING_APPROVAL（中央治理） | Action Worker 公共 CI 仅固定 Node/Python；需中央独立 PR 为 app-source 公共 CI 配置 Rust 1.100.1，Baton 发布构建已声明 `setup_rust: true` |
 | 正式 v0.1.0 发布 | WAITING_APPROVAL | 需通过中央 Release 构建/attestation/打包/发布门禁与标签规则，不伪造发布结果 |
 
