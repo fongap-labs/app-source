@@ -8,5 +8,6 @@ pub mod forward;
 pub mod privacy;
 pub mod server;
 pub mod storage;
+pub mod tray;
 pub mod update;
 pub mod update_apply;

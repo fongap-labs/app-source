@@ -19,11 +19,13 @@ enum DesktopAction {
     UninstallAutostart,
 }
 
+#[derive(Clone)]
 struct Cli {
     config: Option<PathBuf>,
     host: Option<String>,
     port: Option<u16>,
     action: Option<DesktopAction>,
+    tray: Option<bool>,
 }
 
 fn parse_args(args: &[String]) -> Result<Option<Cli>, String> {
@@ -32,6 +34,7 @@ fn parse_args(args: &[String]) -> Result<Option<Cli>, String> {
         host: None,
         port: None,
         action: None,
+        tray: None,
     };
     let mut index = 0usize;
     while index < args.len() {
@@ -56,6 +59,8 @@ fn parse_args(args: &[String]) -> Result<Option<Cli>, String> {
                 }
                 cli.action = Some(DesktopAction::UninstallAutostart);
             }
+            "--tray" => cli.tray = Some(true),
+            "--no-tray" => cli.tray = Some(false),
             "--config" => {
                 index += 1;
                 let value = args
@@ -90,8 +95,7 @@ fn parse_args(args: &[String]) -> Result<Option<Cli>, String> {
 
 fn print_help() {
     println!(
-        "Baton {APP_VERSION}\n\nUsage: baton [--config <path>] [--host <address>] [--port <port>]\n       baton healthcheck\n       baton update check --manifest <path|url> [--output <file>]
-       baton update apply --manifest <path|url> [--install-dir <dir>]\n       baton [--config <path>] --install-autostart | --uninstall-autostart\n\nOptions:\n  --config <path>        Configuration file (default: BATON_CONFIG)\n  --host <address>       Listen address (default: 127.0.0.1)\n  --port <port>          Listen port (default: 8787)\n  --install-autostart    Enable login autostart for the current user\n  --uninstall-autostart  Remove the login autostart entry\n  --version              Print version\n  --help                 Print help"
+        "Baton {APP_VERSION}\n\nUsage: baton [--config <path>] [--host <address>] [--port <port>] [--tray|--no-tray]\n       baton healthcheck\n       baton update check --manifest <path|url> [--output <file>]\n       baton update apply --manifest <path|url> [--install-dir <dir>]\n       baton [--config <path>] --install-autostart | --uninstall-autostart\n\nOptions:\n  --config <path>        Configuration file (default: BATON_CONFIG)\n  --host <address>       Listen address (default: 127.0.0.1)\n  --port <port>          Listen port (default: 8787)\n  --tray / --no-tray     Enable or disable the system tray icon\n  --install-autostart    Enable login autostart for the current user\n  --uninstall-autostart  Remove the login autostart entry\n  --version              Print version\n  --help                 Print help"
     );
 }
 
@@ -121,18 +125,26 @@ fn healthcheck() -> bool {
         && response.contains("\"service\":\"baton\"")
 }
 
-#[tokio::main]
-async fn main() {
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU16, Ordering};
+
+fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("healthcheck") {
         std::process::exit(if healthcheck() { 0 } else { 1 });
     }
     if args.first().map(String::as_str) == Some("update") {
-        let result = if args.get(1).map(String::as_str) == Some("apply") {
-            baton::update_apply::run_cli(&args[1..]).await
-        } else {
-            baton::update::run_cli(&args[1..]).await
-        };
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+        let result = runtime.block_on(async {
+            if args.get(1).map(String::as_str) == Some("apply") {
+                baton::update_apply::run_cli(&args[1..]).await
+            } else {
+                baton::update::run_cli(&args[1..]).await
+            }
+        });
         if let Err(message) = result {
             eprintln!("{message}");
             std::process::exit(64);
@@ -167,7 +179,7 @@ async fn main() {
             std::process::exit(64);
         }
     };
-    let config_path = AppState::resolve_path(cli.config);
+    let config_path = AppState::resolve_path(cli.config.clone());
     if let Some(action) = cli.action {
         let executable = match std::env::current_exe() {
             Ok(path) => path,
@@ -196,6 +208,45 @@ async fn main() {
         }
         return;
     }
+    let tray_enabled = cli.tray.unwrap_or_else(baton::tray::default_enabled);
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    if tray_enabled {
+        let port_slot = Arc::new(AtomicU16::new(0));
+        let server_slot = Arc::clone(&port_slot);
+        let server_cli = cli;
+        std::thread::Builder::new()
+            .name("baton-server".to_string())
+            .spawn(move || {
+                let runtime = tokio::runtime::Builder::new_multi_thread()
+                    .enable_all()
+                    .build()
+                    .expect("tokio runtime");
+                runtime.block_on(run_server(server_cli, Some(server_slot)));
+            })
+            .expect("spawn server thread");
+        if let Err(error) = baton::tray::run_native_tray(port_slot) {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    let tray_port = if tray_enabled {
+        Some(Arc::new(AtomicU16::new(0)))
+    } else {
+        None
+    };
+    #[cfg(not(target_os = "linux"))]
+    let tray_port = None;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    runtime.block_on(run_server(cli, tray_port));
+}
+
+async fn run_server(cli: Cli, tray_port: Option<Arc<AtomicU16>>) {
+    let config_path = AppState::resolve_path(cli.config.clone());
     let configured = config_path.is_some();
     let config = match &config_path {
         Some(path) => match Config::load_from_path(path) {
@@ -235,6 +286,13 @@ async fn main() {
             std::process::exit(65);
         }
     };
+    if let Some(slot) = &tray_port {
+        slot.store(actual_port, Ordering::SeqCst);
+        #[cfg(target_os = "linux")]
+        if let Err(error) = baton::tray::spawn_tray(Arc::clone(slot)).await {
+            tracing::warn!(%error, "system tray unavailable");
+        }
+    }
     let state = match AppState::build(config, config_path, configured, host.clone(), actual_port) {
         Ok(state) => state,
         Err(error) => {
