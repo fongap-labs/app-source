@@ -11,7 +11,7 @@
 | 协议与流式 | PASS | 同/跨协议 OpenAI、Anthropic、Gemini 请求/响应/SSE 转换；取消传播、工具调用、用量、脱敏还原测试 |
 | 安全与隐私 | PASS | 管理鉴权/Cookie CSRF/Host/Origin/CSP、凭据引用、脱敏失败关闭、TLS 自定义 CA、HTTP 代理、并发上限测试；详见 `docs/security.md` |
 | 控制台 MECE 与 Clear Edge 风格 | PASS | 平铺 2 字导航 `概览/上游/模型/路由/接入/隐私/观测/设置`；真实浏览器验证 8 页面无控制台错误、无横向溢出；截图见 `target/ui-*.png` |
-| Windows Desktop 归档 | PASS | `Baton-desktop-win-x64.zip`（3,035,760 字节，含系统凭据库、单实例锁、开机启动入口与安装/卸载脚本）构建并由 `accept-desktop.mjs` 实际启动验证健康检查、静态资源、管理鉴权与网关密钥 |
+| Windows Desktop 归档 | PASS | `Baton-desktop-win-x64.zip`（3,326,403 字节，按 `--version 0.1.0` 注入版本；含系统凭据库、单实例锁、开机启动、安装/卸载脚本、本地网页安装向导、更新器与系统托盘）构建并由 `accept-desktop.mjs` 实际启动验证健康检查、静态资源、管理鉴权与网关密钥 |
 | 系统凭据库（Windows） | PASS | 使用真实 Windows Credential Manager 写入测试凭据，配置 keyring 引用且将环境变量设为错误值：管理登录仅 keyring 令牌返回 200，错误环境值 401；网关鉴权错误环境值 401，keyring 密钥 200 且连续 3 次请求命中缓存并注入上游；上游收到 keyring 注入的 `Authorization` 并成功返回；缺失凭据配置在启动时以 `CONFIG_SECRET_ERROR`（exit 64）拒绝启动；测试后已删除临时凭据与文件 |
 | 性能基线 | PASS | 空闲 RSS 约 8.7 MiB；`/healthz` p50 约 0.28 ms；网关相对直连本地 mock 额外开销处于噪声范围；详见 `docs/performance.md` |
 | 隐私扫描 | PASS | `node scripts/privacy-check.mjs` 通过 |
