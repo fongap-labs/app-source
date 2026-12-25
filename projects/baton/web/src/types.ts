@@ -1,0 +1,147 @@
+export type Locale = "zh-CN" | "en-US";
+
+export interface UpstreamHealth {
+  id: string;
+  protocol: "openai" | "anthropic" | "gemini";
+  health: string;
+  priority: number;
+  weight: number;
+  enabled: boolean;
+  models: string[];
+  remaining_quota: number | null;
+  timeout_ms: number;
+  cooldown_ms: number | null;
+  requests: number;
+  failures: number;
+  consecutive_failures: number;
+  rate_limit_rps: number | null;
+}
+
+export interface ModelInfo {
+  id: string;
+  displayName: string;
+  aliases: string[];
+  capabilities: string[];
+  upstreams: string[];
+  target?: string;
+}
+
+export interface UsageTotals {
+  requests: number;
+  successes: number;
+  errors: number;
+  cancelled: number;
+  input_tokens: number;
+  output_tokens: number;
+  duration_ms: number;
+}
+
+export interface ProviderUsage {
+  requests: number;
+  successes: number;
+  errors: number;
+  input_tokens: number;
+  output_tokens: number;
+  duration_ms: number;
+}
+
+export interface RequestLog {
+  id: string;
+  timestamp_ms: number;
+  kind: string;
+  method: string;
+  path: string;
+  model: string | null;
+  provider: string | null;
+  status: number;
+  duration_ms: number;
+  ttft_ms: number | null;
+  input_tokens: number;
+  output_tokens: number;
+  stream: boolean;
+  error_code: string | null;
+}
+
+export interface AppState {
+  version: string;
+  configured: boolean;
+  uptime_ms: number;
+  listen: { host: string; port: number; loopback: boolean };
+  gatewayUrl: string;
+  privacy: {
+    enabled: boolean;
+    rulesVersion: string;
+    rulesCount: number;
+    warning: string | null;
+  };
+  upstreams: UpstreamHealth[];
+  models: ModelInfo[];
+  aliases: Record<string, string>;
+  routing: {
+    max_attempts: number;
+    cooldown_ms: number;
+    failure_threshold: number;
+    default_timeout_ms: number;
+    require_entitlements: boolean;
+  };
+  limits: {
+    max_request_bytes: number;
+    max_response_bytes: number;
+    max_concurrent_requests: number;
+    max_logs: number;
+    max_mask_entries: number;
+    max_history: number;
+    max_mask_preview_chars: number;
+    max_model_chars: number;
+  };
+  network: {
+    proxyConfigured: boolean;
+    customCaConfigured: boolean;
+    connectTimeoutMs: number;
+    poolIdlePerHost: number;
+  };
+  storage: { persistUsage: boolean; dataDirConfigured: boolean };
+  entitlements: {
+    configured: boolean;
+    member: { status: string; planId: string } | null;
+    plans: Array<{ id: string; capabilities: string[] }>;
+    capabilities: string[];
+  };
+  usage: { totals: UsageTotals; providers: Record<string, ProviderUsage> };
+  server: { secureCookies: boolean };
+}
+
+export interface RouteDecision {
+  decision: "route" | "deny";
+  model: string;
+  primary: string | null;
+  fallbacks: string[];
+  candidates: Array<{
+    id: string;
+    protocol: string;
+    health: string;
+    priority: number;
+    weight: number;
+    remaining_quota: number | null;
+    cooldown: boolean;
+    accounts: number;
+    upstream_configured: boolean;
+  }>;
+  reason: string | null;
+  error_code: string | null;
+}
+
+export interface MaskPreviewResult {
+  masked: string;
+  stats: Record<string, number>;
+}
+
+export interface AgentConfigResult {
+  protocol: string;
+  gatewayUrl: string;
+  env: Record<string, string>;
+}
+
+export interface LogsResponse {
+  logs: RequestLog[];
+}

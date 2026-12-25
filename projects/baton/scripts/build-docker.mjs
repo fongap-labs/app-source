@@ -2,11 +2,20 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { VERSION_PATTERN } from "./build-helpers.mjs";
 
 const productRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const ASSET_NAME = "Baton-linux-x64.oci";
-const TARGET = "x86_64-unknown-linux-gnu";
-const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const repoRoot = resolve(productRoot, "..", "..");
+const TARGETS = Object.freeze({
+  "x86_64-unknown-linux-gnu": Object.freeze({
+    platform: "linux/amd64",
+    asset: "Baton-linux-x64.oci",
+  }),
+  "aarch64-unknown-linux-gnu": Object.freeze({
+    platform: "linux/arm64",
+    asset: "Baton-linux-arm64.oci",
+  }),
+});
 
 export function parseDockerBuildArgs(argv = []) {
   const values = {};
@@ -25,7 +34,7 @@ export function parseDockerBuildArgs(argv = []) {
   if (!values["--target"] || !values["--version"] || !values["--output-dir"]) {
     throw new RangeError("Usage: build-docker.mjs --target <target> --version <version> --output-dir <dir>");
   }
-  if (values["--target"] !== TARGET) {
+  if (!Object.hasOwn(TARGETS, values["--target"])) {
     throw new RangeError(`Unsupported docker build target: ${values["--target"]}.`);
   }
   if (!VERSION_PATTERN.test(values["--version"])) {
@@ -39,7 +48,8 @@ export function parseDockerBuildArgs(argv = []) {
 }
 
 export function buildDocker({ target, version, outputDir, spawn = spawnSync }) {
-  if (target !== TARGET) {
+  const spec = TARGETS[target];
+  if (!spec) {
     throw new RangeError(`Unsupported docker build target: ${target}.`);
   }
   if (!VERSION_PATTERN.test(version)) {
@@ -53,12 +63,12 @@ export function buildDocker({ target, version, outputDir, spawn = spawnSync }) {
   const stagingDir = join(outputDir, ".packaging");
   rmSync(stagingDir, { recursive: true, force: true });
   mkdirSync(stagingDir, { recursive: true });
-  const assetPath = join(stagingDir, ASSET_NAME);
+  const assetPath = join(stagingDir, spec.asset);
   const builder = `baton-release-${process.pid}`;
   const create = spawn(
     "docker",
     ["buildx", "create", "--name", builder, "--driver", "docker-container"],
-    { encoding: "utf8", stdio: "pipe" }
+    { encoding: "utf8", stdio: "pipe" },
   );
   if (create.error || create.status !== 0) {
     const detail = create.error?.message ?? ((create.stderr || "").trim() || `exit code ${create.status}`);
@@ -74,7 +84,7 @@ export function buildDocker({ target, version, outputDir, spawn = spawnSync }) {
         "--builder",
         builder,
         "--platform",
-        "linux/amd64",
+        spec.platform,
         "--provenance=false",
         "--sbom=false",
         "--build-arg",
@@ -83,9 +93,9 @@ export function buildDocker({ target, version, outputDir, spawn = spawnSync }) {
         `type=oci,dest=${assetPath}`,
         "--file",
         dockerfile,
-        productRoot,
+        repoRoot,
       ],
-      { encoding: "utf8", stdio: "pipe" }
+      { encoding: "utf8", stdio: "pipe" },
     );
     if (result.error || result.status !== 0) {
       const detail = result.error?.message ?? ((result.stderr || "").trim() || `exit code ${result.status}`);
@@ -96,9 +106,9 @@ export function buildDocker({ target, version, outputDir, spawn = spawnSync }) {
     }
     writeFileSync(
       join(stagingDir, "recipe.json"),
-      JSON.stringify({ input: ASSET_NAME, output: ASSET_NAME })
+      JSON.stringify({ input: spec.asset, output: spec.asset }),
     );
-    return Object.freeze({ asset: ASSET_NAME, path: assetPath, bytes: statSync(assetPath).size });
+    return Object.freeze({ asset: spec.asset, path: assetPath, bytes: statSync(assetPath).size });
   } catch (error) {
     buildError = error;
     throw error;

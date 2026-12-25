@@ -1,11 +1,27 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runNpm } from "./build-helpers.mjs";
 import { scanPrivacy } from "./privacy-check.mjs";
 
 const productRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const testsRoot = join(productRoot, "tests");
+const webRoot = join(productRoot, "web");
+
+function fail(message) {
+  console.error(message);
+  process.exit(65);
+}
+
+function run(command, args, options = {}) {
+  const result = spawnSync(command, args, { stdio: "inherit", ...options });
+  if (result.error) fail(`Baton CI failed to start ${command}: ${result.error.message}`);
+  if (result.status !== 0) fail(`Baton CI step failed: ${command} ${args.join(" ")}`);
+}
+
+function runNpmLocal(args) {
+  runNpm(args, { cwd: productRoot });
+}
 
 const privacyFindings = scanPrivacy(productRoot);
 if (privacyFindings.length > 0) {
@@ -15,23 +31,25 @@ if (privacyFindings.length > 0) {
   process.exit(65);
 }
 
-const testFiles = readdirSync(testsRoot)
+if (!existsSync(join(webRoot, "node_modules", "typescript", "bin", "tsc"))) {
+  runNpmLocal(["--prefix", "web", "ci", "--no-audit", "--no-fund"]);
+}
+runNpmLocal(["--prefix", "web", "run", "typecheck"]);
+run(process.execPath, [join(webRoot, "scripts", "build.mjs")], { cwd: productRoot });
+
+const webTests = readdirSync(join(webRoot, "tests"))
   .filter((name) => name.endsWith(".test.mjs"))
-  .sort();
+  .sort()
+  .map((name) => join(webRoot, "tests", name));
+if (webTests.length === 0) fail("Baton CI failed: no web test files.");
+run(process.execPath, ["--test", ...webTests], { cwd: productRoot });
 
-if (testFiles.length === 0) {
-  console.error("Baton CI failed: no test files under tests/.");
-  process.exit(65);
+const cargoCheck = spawnSync("cargo", ["--version"], { encoding: "utf8" });
+if (cargoCheck.status !== 0) {
+  fail("Baton CI failed: cargo is required to run Rust tests.");
 }
-
-const result = spawnSync(
-  process.execPath,
-  ["--test", ...testFiles.map((name) => join(testsRoot, name))],
-  { cwd: productRoot, stdio: "inherit", timeout: 600_000 }
-);
-
-if (result.error) {
-  console.error(`Baton CI failed to start tests: ${result.error.message}`);
-  process.exit(65);
-}
-process.exit(result.status ?? 65);
+run("cargo", ["test", "--locked", "--all-targets"], {
+  cwd: productRoot,
+  env: { ...process.env, BATON_VERSION: process.env.BATON_VERSION ?? "0.1.0" },
+});
+process.stdout.write("Baton CI passed.\n");

@@ -1,63 +1,249 @@
 # Baton
 
-Baton 是 `fongap-labs/app-source` 中的智能 AI 权益网关产品，位于 `projects/baton/`。
+Baton 是 `fongap-labs/app-source` 中的轻量、商业级个人及自托管 AI Gateway，采用 **Rust 唯一权威内核 + TypeScript 控制台**，提供 Desktop 与 Docker 两种交付形态。
 
-- 形态：Desktop、Docker
-- 语言：中文 / English
-- 品牌色：`#2458CC`（Token 见 `src/tokens.mjs`，应用图标见 `assets/icon.svg`）
-- 核心能力：会员权益、API 网关、智能分流、Agent 接入、会话脱敏、极简客户端 UI
-- 上游：[yetone/magpie](https://github.com/yetone/magpie)（MIT），复用其成熟模块，不重复开发已有能力
+- 核心内核：Rust（Tokio + Axum + Reqwest + Rustls）
+- 控制台：TypeScript + CSS Design Tokens，编译后由 Rust 编译期内嵌，无独立 Node.js 生产服务
+- 品牌主色：`#005A9C`（唯一来源：`web/design/tokens.json`）
+- 界面语言：`zh-CN`、`en-US`
+- 当前版本：`0.1.0`
+- 许可证：MIT（见仓库根 `LICENSE`）
 
-## 当前状态
+## 核心能力
 
-P1 产品基础切片：会员权益解析（`src/entitlements.mjs`）与产品 CI 入口（`scripts/ci.mjs`）。
+- 入站协议：OpenAI Chat Completions（`/v1/chat/completions`）、Anthropic Messages（`/v1/messages`）、Gemini `generateContent` / `streamGenerateContent`（`/v1beta/models/{model}:...`）、模型发现（`/v1/models`、`/v1beta/models`）
+- 出站协议：OpenAI、Anthropic、Gemini；同协议请求/响应透明透传并保留原生扩展字段；跨协议非流式请求/响应按统一 IR 转换（文本、图片、工具调用、工具结果、停止原因、用量、推理内容、结构化输出映射）
+- 流式：同协议 SSE 流式转发，逐事件解包/脱敏还原/用量统计；客户端断开时传播取消并释放上游连接
+- 模型与路由：模型别名、上游模型映射、确定性排序（优先级 → 健康状态 → 权重 → ID）、多账号加权轮转、故障切换、尝试预算、限流与熔断冷却
+- 隐私：编译期内嵌规则基线、受控外部规则覆盖与失败回退、可逆占位符、流式跨分片还原、容量上限失败关闭
+- 网络：默认回环监听、完整 TLS 证书验证、自定义 CA 合并、HTTP/SOCKS5 出站代理
+- 控制台：借鉴 ClashEdge Clear Edge 紧凑视觉与图标/Tokens 分层；平铺侧栏按 `概览 → 上游 → 模型 → 路由 → 接入 → 隐私 → 观测 → 设置` 排序（中文统一 2 字），真实运行数据、浅色/深色/系统主题、中英文、键盘与焦点可见性、明确空/错/加载状态
+- 管理安全：管理令牌登录换取 HttpOnly + SameSite=Strict 会话 Cookie；管理令牌与网关调用密钥分离；Cookie 写操作要求 CSRF 标记；Host/Origin/Sec-Fetch-Site 校验；严格 CSP
+- 存储：有界请求日志与用量台账；原子私密写入、备份恢复与版本标识；不记录请求/响应正文与凭据
 
-P2 智能分流切片：确定性路由决策（`src/routing.mjs`）——校验 `smart-routing` 权益，按优先级、健康状态、权重与 ID 排序候选，过滤禁用、下线、配额耗尽及不支持所请求模型的 provider。
+## 当前协议能力矩阵
 
-P3 会话脱敏切片：可逆占位符掩码（`src/masking.mjs`）——掩码 API Key、Bearer、私钥、GitHub/AWS/Google/Slack/npm Token 与邮箱，同会话一致占位，响应还原且不修改输入。
+| 方向 | 能力 | 状态 |
+| --- | --- | --- |
+| 入站 OpenAI | 非流式、同协议流式、工具调用透传、完整原生字段保留 | 支持 |
+| 入站 Anthropic | 非流式、同协议流式、工具调用透传、完整原生字段保留 | 支持 |
+| 入站 Gemini | 非流式、同协议流式（`alt=sse`）、函数调用透传 | 支持 |
+| 流式（同协议） | SSE 转发，逐事件解包、脱敏还原、用量统计与终端校验 | 支持 |
+| 流式（跨协议） | OpenAI / Anthropic / Gemini 两两流式转换（文本、推理、工具调用、用量、停止原因）；首事件提交后不重放 | 支持 |
+| 无法无损转换的字段 | 返回明确结构化错误（`UNSUPPORTED_FEATURE` / `INVALID_REQUEST` / `INVALID_UPSTREAM_RESPONSE`），不静默降级 | 明确拒绝 |
+| 流式取消 | 下游断开触发上游请求/响应流取消释放 | 支持 |
 
-P4 品牌切片：品牌 Token（`src/tokens.mjs`，品牌色 `#2458CC`）与应用图标（`assets/icon.svg`）。
+## 快速开始
 
-P5 API 网关切片：网关请求核心（`src/gateway.mjs`）——校验 POST 路径（`/v1/chat/completions`、`/v1/messages`）、`api-gateway` 权益、请求体与消息结构，经脱敏器处理消息后调用智能分流返回主路由与回退目标，失败按 400/403/404/405/503 结构化拒绝。
+### 本地构建与运行
 
-P6 中英文切片：国际化词典（`src/i18n.mjs`）——支持 `zh-CN` 与 `en`，键集一致校验、语言变体归一化、未知语言回退默认语言、参数插值与缺失键/参数 fail-closed。
+要求：Node.js `24.24.0`（与 `.node-version` 一致）、Rust `1.100.1`。
 
-P7 Agent 接入切片：Agent 连接配置（`src/agents.mjs`）——为 OpenAI / Anthropic / Gemini 兼容客户端生成环境变量，仅允许回环网关地址、拒绝内嵌凭据与非根路径、校验本地占位 Key。
-
-P8 客户端 UI 切片：客户端 HTML 渲染（`src/client.mjs`）——使用品牌 Token 生成浅色/深色 CSS 变量，复用中英文词典渲染图标导航、真实状态、可操作工具、空状态与语言切换，转义网关地址并校验状态；交互脚本由本机 `/app.js` 提供，遵循严格 CSP。
-
-P9 本地服务切片：回环 HTTP 服务（`src/server.mjs`）——提供 `/` 中英文客户端页面、`/app.css`、`/app.js`、`/icon.svg`、`/healthz` 和 `/api/*`，仅监听回环主机；CLI 通过 `--port` 或 `BATON_PORT` 配置端口，通过 `BATON_GATEWAY_URL` 配置回环网关地址，通过 `BATON_GATEWAY_CONFIG` 指定 JSON 文件加载会员、计划、服务商、上游与脱敏配置（启动时逐项校验，非法配置拒绝启动）。
-
-P10 构建与发布清单切片：`release.manifest.json`（`root: projects/baton`、`release_key: baton`、`target_repository: fongap-labs/app-source`）声明 Desktop（Linux tar.gz / Windows zip）与 Docker（OCI）构建；`scripts/build-desktop.mjs` 纯 Node 产出可复现归档，`scripts/build-docker.mjs` 通过 `docker buildx` 输出 OCI 归档，`Dockerfile` 以非 root 运行服务。正式发布因缺少 `release-target` 权限记为 BLOCKED。
-
-P11 上游受控更新切片：`upstream.json` 固定上游 `yetone/magpie`（MIT）到不可变提交 `9758cb0e1c86b4b579481a3bff68958c8ce4877e`，更新策略为仅通过 PR；`THIRD_PARTY_NOTICES.md` 记录上游仓库、许可证与固定提交，当前未引入上游源码文件。
-
-P12 隐私安全切片：`scripts/privacy-check.mjs` 产品级隐私扫描并接入 `scripts/ci.mjs` 作为 CI 前置门禁——拒绝 `.env`、私钥/证书、凭据文件，以及源码中的私钥块、云/API Token 与本机用户目录路径。
-
-P13 真实上游转发切片：`src/forwarder.mjs` 通过真实 HTTP 将脱敏后的请求转发到配置的上游 provider，支持超时、网络错误、429/5xx 回退、4xx 直返、响应还原与上游配置校验；`src/server.mjs` 的 `/v1/chat/completions` 与 `/v1/messages` 接入网关转发（1 MiB 请求上限、无效 JSON 400、未配置 503）。测试使用本地回环 mock 上游完成真实 HTTP 端到端验证。
-
-P14 Magpie 网关经验吸收切片：参考固定提交 `9758cb0e1c86b4b579481a3bff68958c8ce4877e` 的网关路由与故障切换设计，将上游超时延长到完整响应正文收齐；正文中途超时或断连时，记录失败并尝试下一个 provider。实现为 Baton 原生代码，没有复制 Magpie 源码。
-
-P15 控制台 UI 切片：参考 Magpie 的克制界面、可操作视图和成熟功能模式（脱敏试一试、路由检查、Agent 接入配置、外观切换），改为 Baton 原生实现：`/app.js` 驱动导航与真实表单交互，`/api/state` 只返回不含凭据的配置摘要，`/api/mask-preview` 调用真实脱敏规则，`/api/route-preview` 调用真实路由决策，`/api/agent-config` 调用真实 Agent 连接配置生成；`BATON_GATEWAY_CONFIG` 提供真实会员、计划、服务商与上游配置后，控制台可直接使用这些数据。界面支持中英文、明确空状态与浅色/深色主题，未接入的数据不显示假数字。安全边界：回环 Host 校验、同源 Origin/Sec-Fetch-Site 校验、API POST 强制 `application/json`、统一 `no-store`，CSP 使用 `script-src 'self'; style-src 'self'; form-action 'self'; object-src 'none'`。没有复制 Magpie 源码。
-
-## 本地网关配置
-
-设置 `BATON_GATEWAY_URL=http://127.0.0.1:8787`，并通过 `BATON_GATEWAY_CONFIG` 指向一个 JSON 文件来启用真实会员、计划、服务商与转发配置。配置文件启动时逐项校验，非法配置会拒绝启动，且不会出现在 `/api/state` 或界面中。
-
-```json
-{
-  "member": { "status": "active", "planId": "pro" },
-  "plans": {
-    "pro": { "id": "pro", "capabilities": ["api-gateway", "smart-routing"] }
-  },
-  "providers": [
-    { "id": "primary", "models": ["claude-sonnet"], "priority": 10, "weight": 10 }
-  ],
-  "upstreams": {
-    "primary": { "baseUrl": "http://127.0.0.1:9000" }
-  },
-  "masking": true
-}
+```powershell
+cd projects/baton/web
+npm ci
+npm run typecheck
+npm run build
+cd ..
+cargo build --release
+$env:BATON_ADMIN_TOKEN = "replace-with-a-long-admin-token"
+$env:BATON_GATEWAY_KEY = "replace-with-a-long-gateway-key"
+$env:BATON_CONFIG = "config.example.json"
+$env:OPENAI_API_KEY = "your-upstream-key"
+.\target\release\baton.exe --port 8787
 ```
 
-`upstreams` 的 `headers` 可在本地配置文件中设置，属于敏感配置；不要提交包含真实凭据的文件。
+控制台地址：`http://127.0.0.1:8787/`，使用 `BATON_ADMIN_TOKEN` 登录。网关调用地址：`http://127.0.0.1:8787/v1`，携带 `Authorization: Bearer <BATON_GATEWAY_KEY>`（Anthropic 可用 `x-api-key`，Gemini 可用 `x-goog-api-key` 或 `key` 查询参数）。
+
+未设置管理令牌时，回环监听会生成仅当前用户可读的 `<data_dir>/admin.token` 并把路径记录到日志（不打印令牌）。非回环监听必须显式配置管理令牌与网关密钥，否则拒绝启动。
+
+### CLI
+
+```text
+baton [--config <path>] [--host <address>] [--port <port>]
+baton healthcheck
+baton [--config <path>] --install-autostart | --uninstall-autostart
+baton --version
+baton --help
+```
+
+同一数据目录只允许一个 Baton 实例（操作系统文件锁，异常退出后自动释放），重复启动会以退出码 73 拒绝。开机启动由用户主动执行 `--install-autostart` 启用：Windows 写入当前用户 Startup 目录的 `Baton.cmd`，macOS 写入 `~/Library/LaunchAgents/com.fongap.baton.plist`，Linux 写入 `~/.config/autostart/baton.desktop`；`--uninstall-autostart` 只移除该入口，不删除配置与数据。设置 `BATON_AUTOSTART_DIR` 可覆盖目标目录（用于便携部署或验收）。
+
+## 配置
+
+参考 `config.example.json`。配置 schema 版本为 `1`，JSON 格式，未知字段会被拒绝。
+
+主要字段：
+
+- `server`：监听地址、端口、允许的 Host、管理令牌/网关密钥凭据引用（环境变量、密钥文件或系统凭据库）、安全 Cookie 开关
+- `network`：显式代理、自定义 CA 文件、连接超时、每主机空闲连接数
+- `routing`：最大尝试次数、冷却时间、熔断阈值、默认超时、是否强制权益检查
+- `privacy`：脱敏开关、外部规则文件路径
+- `limits`：请求体/响应体上限、并发上限、日志上限、脱敏缓存条数、预览长度、模型名长度
+- `storage`：数据目录、是否持久化用量
+- `models`：模型元数据、别名、能力
+- `model_aliases`：全局逻辑模型名到真实模型名映射
+- `upstreams`：上游 ID、协议、基础 URL、模型列表、每上游模型映射、优先级、权重、超时、限流、配额、自定义非敏感头、凭据引用、多个账号
+- `entitlements`：可选的会员/计划能力限制（兼容旧 Baton 配置）
+
+凭据只能通过引用提供：`auth.key_env`（环境变量名）、`auth.key_file`（密钥文件路径，如 Docker Secrets）或 `auth.keyring_service` + `auth.keyring_account`（系统凭据库，Windows Credential Manager / macOS Keychain / Linux Secret Service）。服务端管理令牌与网关密钥对应使用 `server.admin_token_keyring_service/account` 与 `server.gateway_key_keyring_service/account`。每组引用只能选一种来源，凭据库服务与账号必须成对配置；未显式配置来源时服务端回退到 `BATON_ADMIN_TOKEN` / `BATON_GATEWAY_KEY`。凭据库引用在启动时预检并缓存于进程内，凭据库不可用会拒绝启动，轮换凭据后需重启。`BATON_ADMIN_TOKEN_FILE`/`BATON_GATEWAY_KEY_FILE` 环境变量仍作为显式覆盖优先于配置文件来源。配置中直接写入 `authorization`、`x-api-key`、`x-goog-api-key` 或包含 `secret/token/key/auth/cookie` 的自定义头会被拒绝。
+
+旧版 `projects/baton` 配置（`member`、`plans`、`providers`、`upstreams` 对象、`masking`）会在内存中迁移为当前结构；旧 `upstreams.*.headers` 中的敏感头只保留在内存中，不会被序列化或回写到新配置。
+
+### 环境变量
+
+| 变量 | 说明 |
+| --- | --- |
+| `BATON_CONFIG` / `BATON_GATEWAY_CONFIG` | 配置文件路径（后者为旧版兼容名） |
+| `BATON_HOST` / `BATON_PORT` | 监听地址与端口 |
+| `BATON_DATA_DIR` | 数据目录（台账、默认管理令牌） |
+| `BATON_ADMIN_TOKEN` / `BATON_ADMIN_TOKEN_FILE` | 管理令牌或令牌文件 |
+| `BATON_GATEWAY_KEY` / `BATON_GATEWAY_KEY_FILE` | 网关调用密钥或密钥文件，多个密钥可用换行/逗号分隔 |
+| `BATON_ALLOWED_HOSTS` | 覆盖允许的 Host 列表（逗号分隔） |
+| `BATON_GATEWAY_URL` | 覆盖控制台展示/Agent 配置使用的回环网关地址 |
+| `BATON_PROXY` | 出站代理 URL（`http`、`https`、`socks5`、`socks5h`） |
+| `BATON_CA_FILE` | 自定义 CA PEM 文件路径 |
+| `BATON_PRIVACY_RULES` | 外部隐私规则 JSON 文件路径 |
+| `BATON_LOG` | 日志过滤级别（默认 `info`） |
+
+## HTTP 接口
+
+### 管理接口（需要管理会话 Cookie 或 `Authorization: Bearer <BATON_ADMIN_TOKEN>`）
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `POST /api/session` | 使用管理令牌登录并设置 HttpOnly 会话 Cookie |
+| `DELETE /api/session` | 注销会话 |
+| `GET /api/state` | 运行摘要、上游健康、模型、路由/隐私/限额/用量摘要（无凭据与上游 URL） |
+| `GET /api/usage` | 用量汇总 |
+| `GET /api/logs?limit=N` | 最近有界请求日志元数据 |
+| `GET /api/models` / `GET /api/providers` | 模型清单 / 服务商健康 |
+| `POST /api/route-preview` | 使用当前配置计算路由 |
+| `POST /api/mask-preview` | 使用真实脱敏器计算预览 |
+| `POST /api/agent-config` | 生成指向本机回环地址的客户端环境变量 |
+| `GET /api/config` / `PUT /api/config` | 读取脱敏配置 / 原子保存并提示需要重启 |
+
+管理错误统一为 `{ "code": "...", "params": {}, "request_id": "..." }`。Cookie 鉴权的写操作必须附带 `X-Baton-CSRF: 1`。
+
+### 网关接口（配置了网关密钥时需携带）
+
+- `POST /v1/chat/completions`
+- `POST /v1/messages`
+- `POST /v1beta/models/{model}:generateContent`
+- `POST /v1beta/models/{model}:streamGenerateContent?alt=sse`
+- `GET /v1/models`
+- `GET /v1beta/models`
+- `GET /healthz`（公开存活检查）
+
+网关错误按入站协议返回对应结构（OpenAI / Anthropic / Gemini），并附带 `x-request-id`。
+
+## 隐私规则
+
+内嵌基线位于 `rules/privacy.json`，覆盖私钥块、Bearer 令牌、`sk-` API Key、GitHub Token、AWS Access Key、Google API Key、Slack Token、npm Token、邮箱地址。规则版本随控制台状态展示。
+
+- 命中值在单次请求内存中替换为 `{{BATON_<KIND>_<nonce>_<seq>}}` 占位符；同一请求同值一致，响应与 SSE 流中还原
+- 占位符映射有数量上限，超过上限返回 503 `MASKING_FAILED` 并失败关闭
+- 外部规则必须符合 schema、版本与正则约束；加载失败记录告警并保留内嵌可信基线
+- 支持规则首事件、跨 SSE 分片占位符还原
+
+## 安全边界
+
+- 默认仅监听回环地址；非回环监听要求管理令牌与网关密钥
+- Host 校验防 DNS Rebinding；敏感路径校验 Origin 与 `Sec-Fetch-Site`；不启用宽松 CORS
+- 全局安全响应头：CSP、`X-Content-Type-Options`、`Referrer-Policy`、`X-Frame-Options`
+- 上游客户端禁用自动重定向，禁止将入站认证头转发到上游
+- TLS 始终验证证书；自定义 CA 以合并根证书方式加载，不关闭验证
+- 代理仅使用显式配置或 `BATON_PROXY`，失败不会回退为直连
+- 请求体、响应体、并发数、日志、脱敏条目均有上限
+- 日志与台账不记录请求/响应正文、认证头或密钥；错误消息不包含凭据
+
+## 数据与迁移
+
+当前 Baton 不存在既有运行时数据库；首版采用原子写入的版本化 JSON 台账（`<data_dir>/ledger.json`，schema v1，私密权限，损坏时回退备份并移走损坏文件），不引入 SQLite 或独立数据库服务。
+
+- 设置保存前备份非旧版明文配置到 `config.json.bak`，通过临时文件 + 同步 + 原子替换写入
+- 旧版配置在内存中兼容加载，不自动将明文凭据写入磁盘
+- 用量与日志有界保留；请求日志仅包含安全元数据
+
+## 打包与交付
+
+### Desktop
+
+发布清单 `release.manifest.json` 声明：
+
+- `desktop-linux-x64`（`x86_64-unknown-linux-gnu`）
+- `desktop-windows-x64`（`x86_64-pc-windows-msvc`）
+- `desktop-macos-arm64`（`aarch64-apple-darwin`）
+
+发布构建步骤：安装前端依赖并构建控制台 → `cargo build --release --locked --target <target>` → 打包原生二进制、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`README.md`、`VERSION`、`config.example.json` 与 `scripts/` 安装/卸载脚本 → `accept-desktop.mjs` 在目标平台真实启动二进制并验证健康检查、静态资源、管理鉴权与状态接口。
+
+解压归档后可直接用随包脚本安装/卸载（默认保留用户数据，`--purge-data` 显式清除）：
+
+```text
+node scripts/install-desktop.mjs --source <解压目录> [--install-dir <目录>] [--data-dir <目录>] [--config <配置文件>] [--autostart]
+node scripts/uninstall-desktop.mjs [--install-dir <目录>] [--data-dir <目录>] [--purge-data]
+```
+
+安装脚本复制二进制并写入 `.baton-install.json` 清单；启用 `--autostart` 时调用已安装二进制的 `--install-autostart`。卸载脚本移除清单记录的二进制与开机启动项；仅当显式传入 `--purge-data` 且数据目录安全（非根目录、非用户主目录、不与安装目录重叠）时才删除数据目录。
+
+本地执行（Windows 示例）：
+
+```powershell
+node scripts/build-desktop.mjs --target x86_64-pc-windows-msvc --version 0.1.0 --output-dir target/release-assets
+node scripts/accept-desktop.mjs --target x86_64-pc-windows-msvc --version 0.1.0 --output-dir target/release-assets
+```
+
+### Docker
+
+`Dockerfile` 多阶段构建：
+
+1. Node 24.24.0 构建并验证 TypeScript 控制台
+2. Rust 1.100.1 编译原生二进制并内嵌静态资源（支持 amd64 与 arm64 交叉编译）
+3. Debian Bookworm slim 最小运行镜像，仅包含二进制、CA 证书与许可证文件，非 root（UID/GID 65534），内置 `baton healthcheck`
+
+发布清单包含 `docker-linux-x64` 与 `docker-linux-arm64`，输出 OCI 归档 `Baton-linux-x64.oci` / `Baton-linux-arm64.oci`。
+
+从仓库根目录手工构建示例：
+
+```bash
+docker buildx build --platform linux/amd64 -f projects/baton/Dockerfile -t baton:0.1.0 .
+docker run --rm -p 8787:8787 \
+  -e BATON_ADMIN_TOKEN=replace-with-a-long-admin-token \
+  -e BATON_GATEWAY_KEY=replace-with-a-long-gateway-key \
+  -e BATON_ALLOWED_HOSTS=localhost,127.0.0.1 \
+  -v baton-data:/data \
+  baton:0.1.0
+```
+
+容器内监听 `0.0.0.0:8787`，必须提供管理令牌与网关密钥，否则拒绝启动。
+
+## 开发与验证
+
+```powershell
+cd projects/baton
+node scripts/ci.mjs
+```
+
+`scripts/ci.mjs` 依次执行：隐私扫描、前端依赖检查、TypeScript 类型检查、控制台构建、控制台与工具链 Node 测试、Rust 全量测试。等价分项命令：
+
+```powershell
+cd projects/baton/web
+npm run typecheck
+npm run build
+node --test tests/*.test.mjs
+cd ..
+cargo test --locked --all-targets
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+```
+
+## 已知外部门禁与未完成验证
+
+- **Docker 真实运行验证**：当前开发机未安装 Docker，`build-docker.mjs` 只完成脚本级测试；需要在具备 Docker Buildx 的环境或中央 Release 构建链执行 OCI 构建与容器实跑验收。
+- **macOS 构建与签名/公证**：本地为 Windows，`desktop-macos-arm64` 需在 macOS runner 执行构建、验收及后续签名/公证；当前未取得签名凭据。
+- **ClashEdge UI 借鉴**：控制台采用 ClashEdge Clear Edge 风格的紧凑布局、线框图标、Segmented 控件、状态核心与 Design Tokens 分层思路，并按 Baton 品牌色 `#005A9C` 与零框架 TypeScript 架构落地；不引入 Tauri、Mihomo、VPN 或代理业务代码。
+- **中央公共 CI Rust 工具链**：Action Worker 当前公共 CI 沙箱不固定安装 Rust；Baton 发布构建已声明 `setup_rust: true` 可由中央安装 Rust 1.100.1，但公共 PR CI 固定 Rust 工具链属于 Action Worker 中央治理适配项，需单独 PR 处理。
+- **系统凭据库**：已通过 `keyring` 接入 Windows Credential Manager、macOS Keychain 与 Linux Secret Service 后端；Windows 管理令牌、网关密钥与上游凭据三条链路已用真实 Credential Manager 验证（错误环境变量值被拒绝），macOS/Linux 后端仍待在对应平台实机验证。
+- **Desktop 平台化能力**：已实现并验证同数据目录单实例文件锁（重复启动退出码 73）、用户主动启用的跨平台开机启动入口（Windows Startup `.cmd` 实机安装/卸载验证），以及随归档分发的安装/卸载脚本（默认保留数据、`--purge-data` 显式清除，Windows 归档端到端实测）；系统托盘/图形控制面板、更新器与签名分发仍待实现，需按 v4.2 在各平台实机及中央签名/公证设施下验收。
+
+详细设计、审计与复用记录见 `docs/`。

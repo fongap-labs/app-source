@@ -3,7 +3,14 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const productRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const SKIPPED_DIRECTORIES = new Set(["tests", "node_modules", ".git"]);
+const SKIPPED_DIRECTORIES = new Set([
+  "tests",
+  "node_modules",
+  ".git",
+  "target",
+  "dist",
+  "__pycache__",
+]);
 const SKIPPED_FILES = new Set(["scripts/privacy-check.mjs"]);
 
 const FORBIDDEN_NAMES = Object.freeze([
@@ -31,7 +38,7 @@ export function scanPrivacy(root = productRoot) {
 
 function walk(root, directory, findings) {
   const entries = readdirSync(directory, { withFileTypes: true }).sort((left, right) =>
-    left.name < right.name ? -1 : left.name > right.name ? 1 : 0
+    left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
   );
   for (const entry of entries) {
     const fullPath = join(directory, entry.name);
@@ -48,6 +55,9 @@ function walk(root, directory, findings) {
     }
     if (FORBIDDEN_NAMES.some((pattern) => pattern.test(relativePath))) {
       findings.push({ file: relativePath, rule: "forbidden-file" });
+    }
+    if (/\.(?:png|jpg|jpeg|ico|woff2?|bin|exe)$/i.test(relativePath)) {
+      continue;
     }
     const content = readFileSync(fullPath, "utf8");
     for (const { rule, pattern } of FORBIDDEN_CONTENT) {
