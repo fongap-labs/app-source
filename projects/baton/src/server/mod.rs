@@ -8,6 +8,7 @@ pub mod models;
 pub mod providers;
 pub mod security;
 pub mod subscriptions;
+pub mod wiring;
 
 use crate::app::{AppState, RequestId};
 use crate::config::Protocol;
@@ -59,6 +60,11 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/subscriptions/login/cancel", post(subscriptions::login_cancel))
         .route("/subscriptions", get(subscriptions::list_subscriptions))
         .route("/subscriptions/{id}/{action}", post(subscriptions::subscription_action))
+        .route("/wiring/detect", get(wiring::detect_handler))
+        .route("/wiring/config", post(wiring::config_handler))
+        .route("/wiring/verify", post(wiring::verify_handler))
+        .route("/wiring/apply", post(wiring::apply_handler))
+        .route("/wiring/restore", post(wiring::restore_handler))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_admin,

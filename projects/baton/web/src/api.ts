@@ -1,6 +1,9 @@
 import type {
   AgentConfigResult,
   AppState,
+  WiringApplyResult,
+  WiringConfig,
+  WiringDetection,
   ConfigResponse,
   ConfigSaveResult,
   ConfigStatus,
@@ -272,6 +275,32 @@ export async function testModel(
   return apiRequest<ConnectionTestResult>(`/api/models/${encodeURIComponent(id)}/test`, {
     method: "POST",
     body: payload,
+  });
+}
+
+export async function fetchWiringDetection(): Promise<WiringDetection> {
+  return apiRequest<WiringDetection>("/api/wiring/detect");
+}
+
+export async function fetchWiringConfig(client: string): Promise<WiringConfig> {
+  return apiRequest<WiringConfig>("/api/wiring/config", { method: "POST", body: { client } });
+}
+
+export async function verifyWiring(client: string): Promise<{ verified: boolean; code?: string }> {
+  return apiRequest<{ verified: boolean; code?: string }>("/api/wiring/verify", {
+    method: "POST",
+    body: { client },
+  });
+}
+
+export async function applyWiring(client: string): Promise<WiringApplyResult> {
+  return apiRequest<WiringApplyResult>("/api/wiring/apply", { method: "POST", body: { client } });
+}
+
+export async function restoreWiring(client: string): Promise<{ restored: boolean }> {
+  return apiRequest<{ restored: boolean }>("/api/wiring/restore", {
+    method: "POST",
+    body: { client },
   });
 }
 

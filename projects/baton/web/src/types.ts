@@ -151,6 +151,41 @@ export interface AgentConfigResult {
   env: Record<string, string>;
 }
 
+export interface ClientDetection {
+  id: string;
+  name: string;
+  configPath: string;
+  detected: boolean;
+}
+
+export interface WiringDetection {
+  delivery: "desktop" | "docker";
+  detectionAvailable: boolean;
+  home: string;
+  clients: ClientDetection[];
+  gatewayUrl: string | null;
+  gatewayKeyConfigured: boolean;
+  defaultModel: string | null;
+}
+
+export interface WiringConfig {
+  client: string;
+  name: string;
+  gatewayUrl: string;
+  model: string;
+  env: Record<string, string>;
+  configFiles: Array<{ path: string; format: string; content: string | Record<string, unknown> }>;
+  delivery: "desktop" | "docker";
+}
+
+export interface WiringApplyResult {
+  applied: boolean;
+  client: string;
+  path: string;
+  backupPath: string | null;
+  preview: string;
+}
+
 export interface LogsResponse {
   logs: RequestLog[];
 }

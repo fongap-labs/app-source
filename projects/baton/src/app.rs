@@ -218,9 +218,16 @@ impl AppState {
                 token
             }
         };
-        let gateway_keys = resolve_gateway_keys(&config).map_err(|error| error.to_string())?;
+        let mut gateway_keys = resolve_gateway_keys(&config).map_err(|error| error.to_string())?;
         if !loopback && gateway_keys.is_empty() {
             return Err("gateway key is required for a non-loopback listener".to_string());
+        }
+        if gateway_keys.is_empty() {
+            let key = random_hex(32);
+            let key_path = data_dir.join("gateway.key");
+            atomic_write(&key_path, key.as_bytes(), true)
+                .map_err(|error| format!("unable to persist gateway key: {error}"))?;
+            gateway_keys.push(key);
         }
         for key in &gateway_keys {
             validate_secret(key, "gateway key")?;

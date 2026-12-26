@@ -100,8 +100,8 @@
     {
       "feature": "Agent wiring",
       "chain": "views/access.ts -> /api/agent-config",
-      "status": "PARTIAL",
-      "note": "Hardcoded baton-local key; no detection/preview/backup/restore/test"
+      "status": "PASS",
+      "note": "Config generation/verification/apply/restore tested; live client execution BLOCKED without installed clients"
     },
     {
       "feature": "Config persistence & apply",
@@ -512,52 +512,82 @@
       "id": "T501",
       "phase": 5,
       "title": "Agent wiring center (Delta, DSH, OpenCode, Codex, Claude Code, Gemini CLI)",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T103"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/server/wiring.rs",
+        "projects/baton/src/server/mod.rs",
+        "projects/baton/web/src/views/access.ts"
+      ],
+      "verification": [
+        "cargo test --locked --test wiring",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "Client catalog Delta/DSH/OpenCode/Codex/Claude Code/Gemini CLI, detection, generated config, real gateway verification, one-click apply/restore"
+      ],
       "blocker": null
     },
     {
       "id": "T502",
       "phase": 5,
       "title": "Runtime-derived config generation without hardcoded key/port/model",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T501"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
-      "blocker": null
+      "files": [
+        "projects/baton/src/app.rs",
+        "projects/baton/src/server/wiring.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test wiring"
+      ],
+      "evidence": [
+        "Gateway URL from listener/external config, real generated gateway key (no baton-local), default model from runtime config; all 6 client configs verified by test"
+      ],
+      "blocker": "Live Delta/DSH/OpenCode/Codex app execution not available in this environment"
     },
     {
       "id": "T503",
       "phase": 5,
       "title": "Desktop one-click wiring: detect, preview, backup, apply, verify, restore",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T502"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/server/wiring.rs",
+        "projects/baton/tests/wiring.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test wiring"
+      ],
+      "evidence": [
+        "Detect, preview, backup, minimal edit preserving custom fields, external-change guard, restore verified"
+      ],
       "blocker": null
     },
     {
       "id": "T504",
       "phase": 5,
       "title": "Docker external address, config generation/copy/download, diagnostics",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T502"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/server/wiring.rs",
+        "projects/baton/web/src/views/access.ts"
+      ],
+      "verification": [
+        "cargo test --locked --test wiring"
+      ],
+      "evidence": [
+        "Docker requires BATON_EXTERNAL_URL and refuses host config edits with HOST_CONFIG_UNAVAILABLE; config copy/download available"
+      ],
       "blocker": null
     },
     {
@@ -736,6 +766,13 @@
       "status": "BLOCKED",
       "scope": "Live token refresh/revocation against OpenAI",
       "evidence": "tests/subscription_siwc.rs mock refresh passes; no real ChatGPT credentials"
+    },
+    {
+      "id": "A10",
+      "status": "PARTIAL",
+      "scope": "Agent wiring & restore",
+      "evidence": "tests/wiring.rs apply/restore/external-change guard passes",
+      "blocker": "Live Delta/DSH/OpenCode/Codex binaries unavailable"
     }
   ]
 }
