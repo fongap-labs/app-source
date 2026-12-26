@@ -3,6 +3,7 @@ import {
   fetchConfig,
   fetchConfigStatus,
   restartGateway,
+  exportConfigUrl,
   restoreConfig,
   saveConfig,
   validateConfig,
@@ -142,6 +143,44 @@ export function renderSettings(container: HTMLElement, context: ViewContext): vo
     view.append(el("div", "banner warn section", t("settings.warning", { message: state.privacy.warning })));
   }
   view.append(el("div", "grid two section", [runtimeCard, updateCard]));
+
+  const importArea = el("textarea", "input textarea", undefined, {
+    id: "config-import",
+    rows: "5",
+    spellcheck: "false",
+    placeholder: "{ ... }",
+    "aria-label": t("settings.import"),
+  });
+  const importError = errorText();
+  const importButton = button(t("settings.import"), {
+    variant: "default",
+    onClick: async () => {
+      showError(importError, "");
+      try {
+        const parsed: unknown = JSON.parse(importArea.value);
+        const current = await fetchConfig();
+        await saveConfig(parsed, current.revision);
+        await context.refresh();
+      } catch (failure) {
+        const code = failure instanceof ApiError ? failure.code : "invalidJson";
+        showError(importError, t(errorMessageKey(code)));
+      }
+    },
+  });
+  view.append(
+    card(t("settings.dataTitle"), [
+      el("p", "muted small", t("settings.importHint")),
+      el("div", "form-actions", [
+        el("a", "btn default", t("settings.export"), {
+          href: exportConfigUrl(),
+          download: "baton-config-export.json",
+        }),
+      ]),
+      importArea,
+      el("div", "form-actions", [importButton]),
+      importError,
+    ]),
+  );
   view.append(el("p", "muted small section", t("settings.configHint")));
   container.append(view);
   void loadConfigForm(configBody, context, t);

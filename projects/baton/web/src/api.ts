@@ -9,6 +9,8 @@ import type {
   ConfigStatus,
   ConfigValidationResult,
   ConnectionTestResult,
+  DiagnosticsResponse,
+  UsageResponse,
   LogsResponse,
   MaskPreviewResult,
   ModelsResponse,
@@ -276,6 +278,21 @@ export async function testModel(
     method: "POST",
     body: payload,
   });
+}
+
+export async function fetchUsage(
+  period: "today" | "7d" | "30d" = "today",
+  group: "provider" | "account" | "model" | "client" = "provider",
+): Promise<UsageResponse> {
+  return apiRequest<UsageResponse>(`/api/usage?period=${period}&group=${encodeURIComponent(group)}`);
+}
+
+export async function fetchDiagnostics(): Promise<DiagnosticsResponse> {
+  return apiRequest<DiagnosticsResponse>("/api/diagnostics");
+}
+
+export function exportConfigUrl(): string {
+  return "/api/config/export";
 }
 
 export async function fetchWiringDetection(): Promise<WiringDetection> {

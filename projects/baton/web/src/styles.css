@@ -1005,6 +1005,20 @@ a:hover {
     text-align: center;
   }
 }
+.trend-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--baton-space-2, 6px);
+  height: 120px;
+  padding: var(--baton-space-2, 8px) 0;
+  border-bottom: 1px solid var(--baton-color-border, rgba(128, 128, 128, 0.3));
+}
+.trend-bar {
+  flex: 1 1 8px;
+  min-width: 4px;
+  border-radius: 3px 3px 0 0;
+  opacity: 0.85;
+}
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

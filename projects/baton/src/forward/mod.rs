@@ -42,6 +42,7 @@ pub struct ForwardSuccess {
     pub body: ForwardBody,
     pub attempts: Vec<AttemptRecord>,
     pub idle_timeout_ms: u64,
+    pub account: Option<String>,
 }
 
 pub enum ForwardBody {
@@ -363,6 +364,7 @@ impl UpstreamTransport {
                                 body: ForwardBody::Buffered(bytes),
                                 attempts,
                                 idle_timeout_ms: candidate.upstream.timeout_ms,
+                account: Some(account.id.clone()),
                             });
                         }
                         Ok(Ok(_)) => {
@@ -421,6 +423,7 @@ impl UpstreamTransport {
                         body: ForwardBody::Stream(Box::pin(response.bytes_stream())),
                         attempts,
                         idle_timeout_ms: candidate.upstream.timeout_ms,
+                account: Some(account.id.clone()),
                     });
                 }
                 match tokio::time::timeout(timeout, response.bytes()).await {
@@ -435,6 +438,7 @@ impl UpstreamTransport {
                             body: ForwardBody::Buffered(bytes),
                             attempts,
                             idle_timeout_ms: candidate.upstream.timeout_ms,
+                account: Some(account.id.clone()),
                         });
                     }
                     Ok(Ok(_)) => {

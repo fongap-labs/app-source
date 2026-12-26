@@ -1,5 +1,6 @@
-import { badge, button, card, chip, dl, el, emptyState, pageHeader } from "../dom.js";
-import { formatDuration, formatRate, formatUptime, healthRank, protocolLabel } from "../format.js";
+import { fetchUsage } from "../api.js";
+import { badge, button, card, chip, clear, dl, el, emptyState, pageHeader, statCard } from "../dom.js";
+import { formatDuration, formatNumber, formatPercent, formatRate, formatUptime, healthRank, protocolLabel } from "../format.js";
 import { createIcon } from "../icons.js";
 import type { ViewContext } from "./context.js";
 
@@ -40,6 +41,53 @@ export function renderOverview(container: HTMLElement, context: ViewContext): vo
     ]),
   ]);
   view.append(el("div", "grid two", [serviceCard, upstreamOverview]));
+
+  const availableModels = state.models.filter((model) => model.enabled !== false && !model.target).length;
+  const availableAccounts = state.upstreams.filter((upstream) => upstream.enabled && upstream.health === "healthy").length;
+  const totals = state.usage.totals;
+  const avgDuration = totals.requests > 0 ? totals.duration_ms / totals.requests : 0;
+  const stats = el("div", "grid stats-grid section", [
+    statCard(t("overview.availableAccounts"), String(availableAccounts)),
+    statCard(t("overview.availableModels"), String(availableModels)),
+    statCard(t("stats.requests"), formatNumber(totals.requests)),
+    statCard(t("stats.tokens"), formatNumber(totals.input_tokens + totals.output_tokens)),
+    statCard(t("stats.successRate"), formatPercent(totals.successes, totals.requests)),
+    statCard(t("stats.avgDuration"), formatDuration(avgDuration)),
+    statCard(t("overview.quota"), t("accounts.quotaUnavailable")),
+  ]);
+  view.append(stats);
+
+  if (!configured) {
+    view.append(
+      el("div", "form-actions section", [
+        button(t("overview.addMember"), { variant: "primary", onClick: () => context.navigate("accounts") }),
+        button(t("overview.addCustomApi"), { variant: "default", onClick: () => context.navigate("providers") }),
+      ]),
+    );
+  }
+
+  const trendHost = el("div", "section");
+  view.append(trendHost);
+  void fetchUsage("today", "provider")
+    .then((usage) => {
+      clear(trendHost);
+      const buckets = usage.series;
+      const max = Math.max(1, ...buckets.map((entry) => entry.requests));
+      const bars = el("div", "trend-bars", undefined, { "aria-label": t("overview.todayTrend") });
+      for (const bucket of buckets) {
+        const height = Math.max(4, Math.round((bucket.requests / max) * 100));
+        const bar = el("div", "trend-bar", undefined, {
+          title: `${bucket.bucket}: ${bucket.requests} requests`,
+          style: `height: ${height}%; background: var(--baton-brand-primary);`,
+        });
+        bars.append(bar);
+      }
+      trendHost.append(card(t("overview.todayTrend"), [
+        usage.series.length > 0 ? bars : emptyState(t("common.empty")),
+        el("p", "muted small", `${t("observability.realData")} · ${t("stats.requests")}: ${formatNumber(usage.totals.requests)}`),
+      ]));
+    })
+    .catch(() => undefined);
 
   const tableWrap = el("div", "table-wrap");
   if (state.upstreams.length === 0) {

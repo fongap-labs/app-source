@@ -290,6 +290,47 @@ export interface SubscriptionQuota {
   message: string | null;
 }
 
+export interface UsageResponse {
+  period: "today" | "7d" | "30d";
+  group: "provider" | "account" | "model" | "client";
+  estimated: boolean;
+  totals: {
+    requests: number;
+    successes: number;
+    errors: number;
+    success_rate: number;
+    input_tokens: number;
+    output_tokens: number;
+    avg_latency_ms: number;
+    avg_ttft_ms: number;
+  };
+  series: Array<{ bucket: string; requests: number; tokens: number; successes: number }>;
+  groups: Array<{
+    key: string;
+    requests: number;
+    successes: number;
+    errors: number;
+    input_tokens: number;
+    output_tokens: number;
+    avg_latency_ms: number;
+  }>;
+}
+
+export interface DiagnosticCheck {
+  id: string;
+  status: "ok" | "warn" | "fail";
+  detail: string;
+  suggestion: string | null;
+}
+
+export interface DiagnosticsResponse {
+  status: "ok" | "warn" | "fail";
+  checkedAtMs: number;
+  checks: DiagnosticCheck[];
+  missingCredentials: string[];
+  unreachableProviders: Array<{ provider: string; code: string; message: string }>;
+}
+
 export interface SubscriptionInfo {
   account_id: string;
   provider: string;

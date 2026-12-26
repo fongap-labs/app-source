@@ -1,4 +1,5 @@
 pub mod admin;
+pub mod analytics;
 pub mod assets;
 pub mod auth;
 pub mod body;
@@ -27,7 +28,9 @@ use tokio::net::TcpListener;
 pub fn build_router(state: Arc<AppState>) -> Router {
     let admin = Router::new()
         .route("/state", get(admin::state_handler))
-        .route("/usage", get(admin::usage_handler))
+        .route("/usage", get(analytics::usage_handler))
+        .route("/diagnostics", get(analytics::diagnostics_handler))
+        .route("/config/export", get(analytics::export_handler))
         .route("/logs", get(admin::logs_handler))
         .route("/models", get(models::models_handler).post(models::model_create))
         .route("/models/discover", post(models::model_discover))

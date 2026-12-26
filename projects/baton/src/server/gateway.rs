@@ -388,6 +388,14 @@ async fn handle_inbound(
     };
     let started = Instant::now();
     let stream = meta.stream;
+    let client = headers
+        .get("x-baton-client")
+        .or_else(|| headers.get(header::USER_AGENT))
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.chars().take(64).collect::<String>());
+    if let Ok(mut map) = state.request_meta.lock() {
+        map.insert(request_id.clone(), (client, None));
+    }
     let runtime = state.runtime();
     let result = runtime
         .transport
@@ -422,6 +430,8 @@ async fn handle_inbound(
                 output_tokens: 0,
                 stream,
                 error_code: Some(error.code.to_string()),
+            client: None,
+            account: None,
             };
             record_request(&state, log);
             return protocol_error_response(protocol, 400, error.code, &error.message, &request_id);
@@ -442,6 +452,8 @@ async fn handle_inbound(
                 output_tokens: 0,
                 stream,
                 error_code: Some("UPSTREAM_UNAVAILABLE".to_string()),
+            client: None,
+            account: None,
             };
             record_request(&state, log);
             return protocol_error_response(
@@ -469,6 +481,8 @@ async fn handle_inbound(
                 output_tokens: 0,
                 stream,
                 error_code: Some("INTERNAL_ERROR".to_string()),
+            client: None,
+            account: None,
             };
             record_request(&state, log);
             return protocol_error_response(
@@ -513,6 +527,11 @@ async fn handle_success(
     started: Instant,
     success: ForwardSuccess,
 ) -> Response {
+    if let Ok(mut map) = state.request_meta.lock() {
+        if let Some(entry) = map.get_mut(&request_id) {
+            entry.1 = success.account.clone();
+        }
+    }
     let ForwardSuccess {
         provider,
         target_protocol,
@@ -546,6 +565,8 @@ async fn handle_success(
                 output_tokens: 0,
                 stream,
                 error_code: Some("UPSTREAM_REJECTED".to_string()),
+            client: None,
+            account: None,
             };
             record_request(&state, log);
             return raw_response(status, &content_type, bytes);
@@ -565,6 +586,8 @@ async fn handle_success(
             output_tokens: 0,
             stream,
             error_code: Some("UPSTREAM_REJECTED".to_string()),
+        client: None,
+        account: None,
         };
         record_request(&state, log);
         return protocol_error_response(
@@ -627,6 +650,8 @@ async fn handle_success(
             output_tokens: 0,
             stream: true,
             error_code: None,
+        client: None,
+        account: None,
         };
         record_request(&state, log);
         return raw_response(status, &content_type, bytes);
@@ -698,6 +723,8 @@ async fn handle_success(
         output_tokens: usage.output_tokens,
         stream: false,
         error_code: None,
+    client: None,
+    account: None,
     };
     record_request(&state, log);
     let output_type = content_type.as_str();
@@ -751,6 +778,8 @@ fn convert_response(
                 output_tokens: 0,
                 stream,
                 error_code: Some("INVALID_UPSTREAM_RESPONSE".to_string()),
+            client: None,
+            account: None,
             };
             record_request(state, log);
             return protocol_error_response(
@@ -780,6 +809,8 @@ fn convert_response(
                 output_tokens: 0,
                 stream,
                 error_code: Some(error.code.to_string()),
+            client: None,
+            account: None,
             };
             record_request(state, log);
             return protocol_error_response(
@@ -810,6 +841,8 @@ fn convert_response(
                 output_tokens: 0,
                 stream,
                 error_code: Some(error.code.to_string()),
+            client: None,
+            account: None,
             };
             record_request(state, log);
             return protocol_error_response(
@@ -840,6 +873,8 @@ fn convert_response(
         output_tokens: canonical.usage.output_tokens,
         stream,
         error_code: None,
+    client: None,
+    account: None,
     };
     record_request(state, log);
     raw_response(
@@ -1075,6 +1110,8 @@ fn start_stream(
             output_tokens: usage.output_tokens,
             stream: true,
             error_code,
+            client: None,
+            account: None,
         };
         record_request(&state, log);
     });
@@ -1139,8 +1176,14 @@ fn json_response(status: u16, payload: Value) -> Response {
 
 fn record_request(state: &AppState, log: RequestLog) {
     let max_logs = state.runtime().config.limits.max_logs;
+    let (client, account) = state
+        .request_meta
+        .lock()
+        .ok()
+        .and_then(|mut map| map.remove(&log.id))
+        .unwrap_or((None, None));
     if let Ok(mut ledger) = state.ledger.lock() {
-        ledger.record_request(log, max_logs);
+        ledger.record_request_with_meta(log, client, account, max_logs);
     }
     state.mark_dirty();
 }

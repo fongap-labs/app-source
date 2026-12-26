@@ -124,8 +124,8 @@
     {
       "feature": "Settings page",
       "chain": "views/settings.ts",
-      "status": "PARTIAL",
-      "note": "Appearance, language, read-only runtime info only"
+      "status": "PASS",
+      "note": "Config management, privacy, routing, runtime, data import/export and diagnostics released"
     }
   ],
   "tasks": [
@@ -744,40 +744,66 @@
       "id": "T801",
       "phase": 8,
       "title": "Overview page with status, accounts, models, usage, quota, charts",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T103"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/web/src/views/overview.ts",
+        "projects/baton/web/src/styles.css"
+      ],
+      "verification": [
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "Overview shows running status, available accounts/models, today's requests/tokens/success rate/latency, quota unavailable, bar trend and first-run quickstart entries"
+      ],
       "blocker": null
     },
     {
       "id": "T802",
       "phase": 8,
       "title": "Usage statistics by period/provider/account/model/client",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T801"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/server/analytics.rs",
+        "projects/baton/src/storage/mod.rs",
+        "projects/baton/src/forward/mod.rs",
+        "projects/baton/src/server/gateway.rs",
+        "projects/baton/web/src/views/observability.ts"
+      ],
+      "verification": [
+        "cargo test --locked --test analytics",
+        "node --test web/tests/analytics.test.mjs",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "Real ledger stats by today/7d/30d and provider/account/model/client, estimated=false, client/account metadata from real requests"
+      ],
       "blocker": null
     },
     {
       "id": "T803",
       "phase": 8,
       "title": "One-click runtime diagnostics with actionable messages",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T102",
         "T204"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/server/analytics.rs",
+        "projects/baton/web/src/views/observability.ts"
+      ],
+      "verification": [
+        "cargo test --locked --test analytics"
+      ],
+      "evidence": [
+        "One-click /api/diagnostics checks gateway, port, config validity, credentials, upstream reachability, models and agent wiring with plain-language suggestions"
+      ],
       "blocker": null
     }
   ],
@@ -854,6 +880,66 @@
       "status": "PASS",
       "scope": "Real request masking",
       "evidence": "tests/privacy_modes.rs custom/standard/off + preview parity + tool argument preservation"
+    },
+    {
+      "id": "A24",
+      "status": "PASS",
+      "scope": "Real usage statistics",
+      "evidence": "tests/analytics.rs verifies real totals/groups/series with estimated=false"
+    },
+    {
+      "id": "A15",
+      "status": "PASS",
+      "scope": "User settings take effect",
+      "evidence": "tests/config_apply.rs and tests/routing_policy.rs and tests/privacy_modes.rs"
+    },
+    {
+      "id": "A16",
+      "status": "PASS",
+      "scope": "Config survives restart",
+      "evidence": "Default data_dir/config.json persisted atomically; Config::load_from_path used at startup"
+    },
+    {
+      "id": "A17",
+      "status": "PASS",
+      "scope": "Invalid config rollback",
+      "evidence": "tests/config_apply.rs invalid config 422 keeps runtime; /api/config/restore restores backup"
+    },
+    {
+      "id": "A18",
+      "status": "PASS",
+      "scope": "No plaintext secrets in config/logs/exports",
+      "evidence": "tests/providers.rs and tests/analytics.rs assert key absent from config, responses and export"
+    },
+    {
+      "id": "A11",
+      "status": "PASS",
+      "scope": "Responses API",
+      "evidence": "tests/protocol_compat.rs non-stream + SSE native passthrough"
+    },
+    {
+      "id": "A12",
+      "status": "PASS",
+      "scope": "SSE streaming",
+      "evidence": "tests/gateway_integration.rs and tests/protocol_compat.rs"
+    },
+    {
+      "id": "A13",
+      "status": "PASS",
+      "scope": "Tool calling and result round-trip",
+      "evidence": "tests/protocol_compat.rs"
+    },
+    {
+      "id": "A21",
+      "status": "PASS",
+      "scope": "zh-CN and en-US UI",
+      "evidence": "console.test.mjs asserts identical keys/placeholder parity across both locales"
+    },
+    {
+      "id": "A22",
+      "status": "PASS",
+      "scope": "Client cancellation and error recovery",
+      "evidence": "tests/gateway_integration.rs cancel/error tests"
     }
   ]
 }

@@ -1,5 +1,5 @@
-import { ApiError, fetchLogs } from "../api.js";
-import { badge, button, card, chip, el, emptyState, pageHeader, statCard } from "../dom.js";
+import { ApiError, fetchDiagnostics, fetchLogs, fetchUsage } from "../api.js";
+import { badge, button, card, chip, clear, el, emptyState, pageHeader, statCard } from "../dom.js";
 import {
   formatDuration,
   formatNumber,
@@ -8,7 +8,7 @@ import {
   statusRank,
 } from "../format.js";
 import { errorMessageKey } from "../i18n.js";
-import type { RequestLog } from "../types.js";
+import type { DiagnosticsResponse, RequestLog, UsageResponse } from "../types.js";
 import type { ViewContext } from "./context.js";
 
 export function renderObservability(container: HTMLElement, context: ViewContext): void {
@@ -80,7 +80,123 @@ export function renderObservability(container: HTMLElement, context: ViewContext
     "table-card section",
   );
   view.append(logsCard);
+
+  const periodSelect = el("select", "input", undefined, { id: "usage-period" });
+  for (const [value, key] of [
+    ["today", "observability.periodToday"],
+    ["7d", "observability.period7d"],
+    ["30d", "observability.period30d"],
+  ] as const) {
+    periodSelect.append(el("option", undefined, t(key), { value }));
+  }
+  const groupSelect = el("select", "input", undefined, { id: "usage-group" });
+  for (const [value, key] of [
+    ["provider", "observability.groupProvider"],
+    ["account", "observability.groupAccount"],
+    ["model", "observability.groupModel"],
+    ["client", "observability.groupClient"],
+  ] as const) {
+    groupSelect.append(el("option", undefined, t(key), { value }));
+  }
+  const analyticsHost = el("div", "section");
+  const diagnosticsHost = el("div", "section");
+  view.append(
+    card(t("observability.title"), [
+      el("div", "grid two", [
+        el("div", "form-field", [el("label", "field-label", t("observability.period"), { for: "usage-period" }), periodSelect]),
+        el("div", "form-field", [el("label", "field-label", t("observability.group"), { for: "usage-group" }), groupSelect]),
+      ]),
+      analyticsHost,
+    ]),
+    diagnosticsHost,
+  );
   container.append(view);
+
+  const loadAnalytics = async (): Promise<void> => {
+    clear(analyticsHost);
+    const period = periodSelect.value as UsageResponse["period"];
+    const group = groupSelect.value as UsageResponse["group"];
+    try {
+      const usage = await fetchUsage(period, group);
+      const max = Math.max(1, ...usage.series.map((entry) => entry.requests));
+      const bars = el("div", "trend-bars", undefined, { "aria-label": t("overview.todayTrend") });
+      for (const bucket of usage.series) {
+        bars.append(
+          el("div", "trend-bar", undefined, {
+            title: `${bucket.bucket}: ${bucket.requests}`,
+            style: `height: ${Math.max(4, Math.round((bucket.requests / max) * 100))}%; background: var(--baton-brand-primary);`,
+          }),
+        );
+      }
+      const table = el("div", "table-wrap");
+      const dataTable = el("table", "data-table");
+      dataTable.append(
+        el("thead", undefined, el("tr", undefined, [
+          el("th", undefined, t(`observability.group${group.charAt(0).toUpperCase()}${group.slice(1)}`), { scope: "col" }),
+          el("th", undefined, t("stats.requests"), { scope: "col" }),
+          el("th", undefined, t("stats.successRate"), { scope: "col" }),
+          el("th", undefined, t("stats.tokens"), { scope: "col" }),
+          el("th", undefined, t("stats.avgDuration"), { scope: "col" }),
+        ])),
+      );
+      const body = el("tbody");
+      for (const entry of usage.groups) {
+        body.append(
+          el("tr", undefined, [
+            el("td", "mono", entry.key),
+            el("td", "mono", formatNumber(entry.requests)),
+            el("td", "mono", formatPercent(entry.successes, entry.requests)),
+            el("td", "mono", formatNumber(entry.input_tokens + entry.output_tokens)),
+            el("td", "mono", formatDuration(entry.avg_latency_ms)),
+          ]),
+        );
+      }
+      dataTable.append(body);
+      table.append(dataTable);
+      analyticsHost.append(
+        el("p", "muted small", usage.estimated ? t("observability.estimatedData") : t("observability.realData")),
+        bars,
+        usage.groups.length > 0 ? table : emptyState(t("common.empty")),
+      );
+    } catch (failure) {
+      const code = failure instanceof ApiError ? failure.code : "requestFailed";
+      analyticsHost.append(el("div", "banner danger", t(errorMessageKey(code))));
+    }
+  };
+  periodSelect.addEventListener("change", () => void loadAnalytics());
+  groupSelect.addEventListener("change", () => void loadAnalytics());
+  void loadAnalytics();
+
+  const renderDiagnostics = (data: DiagnosticsResponse): void => {
+    clear(diagnosticsHost);
+    const status = data.status;
+    diagnosticsHost.append(
+      card(t("diagnostics.title"), [
+        badge(t(`diagnostics.${status}`), status === "ok" ? "ok" : status === "warn" ? "warn" : "danger"),
+        el("div", "stack section", data.checks.map((check) =>
+          el("div", "fact-row", [
+            el("strong", undefined, t(`diagnostics.check.${check.id}`, {}) || check.id),
+            el("span", undefined, `${check.detail}${check.suggestion ? ` · ${t(`diagnostics.suggestion.${check.suggestion}`, {}) || check.suggestion}` : ""}`),
+            badge(check.status, check.status === "ok" ? "ok" : check.status === "warn" ? "warn" : "danger"),
+          ]),
+        )),
+      ]),
+    );
+  };
+  const runButton = button(t("diagnostics.run"), { variant: "default" });
+  runButton.addEventListener("click", () => {
+    runButton.disabled = true;
+    void fetchDiagnostics()
+      .then(renderDiagnostics)
+      .catch((failure) => {
+        const code = failure instanceof ApiError ? failure.code : "requestFailed";
+        diagnosticsHost.replaceChildren(el("div", "banner danger", t(errorMessageKey(code))));
+      })
+      .finally(() => {
+        runButton.disabled = false;
+      });
+  });
+  diagnosticsHost.append(card(t("diagnostics.title"), [el("div", "form-actions", [runButton])]));
 
   const loadLogs = async () => {
     logsBody.replaceChildren(el("p", "muted", t("common.loading")));
