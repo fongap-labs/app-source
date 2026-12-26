@@ -48,7 +48,7 @@ export function buildBinary(productRoot, target, version) {
   if (!VERSION_PATTERN.test(version)) {
     throw new RangeError(`Invalid release version: ${version}.`);
   }
-  runChecked("cargo", ["build", "--release", "--locked", "--target", target], {
+  runChecked("cargo", ["build", "--release", "--locked", "--features", "desktop-ui", "--target", target], {
     cwd: productRoot,
     env: { ...process.env, BATON_VERSION: version },
   });

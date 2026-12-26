@@ -4,7 +4,7 @@ Baton 是 `fongap-labs/app-source` 中的轻量、商业级个人及自托管 AI
 
 - 核心内核：Rust（Tokio + Axum + Reqwest + Rustls）
 - 控制台：TypeScript + CSS Design Tokens，编译后由 Rust 编译期内嵌，无独立 Node.js 生产服务
-- 品牌主色：`#005A9C`（唯一来源：`web/design/tokens.json`）
+- 品牌主色：`#2458CC`（唯一来源：`web/design/tokens.json`）
 - 界面语言：`zh-CN`、`en-US`
 - 版本：源码占位 `0.0.0`；发布版本由中央 Release 的 `requested_version` 通过 `--version` / `BATON_VERSION` 注入，不在源码固定
 - 许可证：MIT（见仓库根 `LICENSE`）
@@ -17,6 +17,8 @@ Baton 是 `fongap-labs/app-source` 中的轻量、商业级个人及自托管 AI
 - 模型与路由：模型别名、上游模型映射、确定性排序（优先级 → 健康状态 → 权重 → ID）、多账号加权轮转、故障切换、尝试预算、限流与熔断冷却
 - 隐私：编译期内嵌规则基线、受控外部规则覆盖与失败回退、可逆占位符、流式跨分片还原、容量上限失败关闭
 - 网络：默认回环监听、完整 TLS 证书验证、自定义 CA 合并、HTTP/SOCKS5 出站代理
+- 桌面客户端：独立 Baton 窗口承载控制台，通过系统 WebView 加载本机回环服务；托盘可重新打开窗口，关闭窗口后服务留在托盘运行；保留中英文、主题、键盘操作与明确空/错/加载状态
+- UI 实现：三种桌面客户端与 Docker 共用同一套 TypeScript/CSS；桌面客户端无登录页、浏览器根页面拒绝访问，Docker 仍通过浏览器登录管理
 - 控制台：借鉴 ClashEdge Clear Edge 紧凑视觉与图标/Tokens 分层；平铺侧栏按 `概览 → 上游 → 模型 → 路由 → 接入 → 隐私 → 观测 → 设置` 排序（中文统一 2 字），真实运行数据、浅色/深色/系统主题、中英文、键盘与焦点可见性、明确空/错/加载状态
 - 管理安全：管理令牌登录换取 HttpOnly + SameSite=Strict 会话 Cookie；管理令牌与网关调用密钥分离；Cookie 写操作要求 CSRF 标记；Host/Origin/Sec-Fetch-Site 校验；严格 CSP
 - 存储：有界请求日志与用量台账；原子私密写入、备份恢复与版本标识；不记录请求/响应正文与凭据
@@ -45,7 +47,7 @@ npm ci
 npm run typecheck
 npm run build
 cd ..
-cargo build --release
+cargo build --release --features desktop-ui
 $env:BATON_ADMIN_TOKEN = "replace-with-a-long-admin-token"
 $env:BATON_GATEWAY_KEY = "replace-with-a-long-gateway-key"
 $env:BATON_CONFIG = "config.example.json"
@@ -78,7 +80,7 @@ baton --help
 
 同一数据目录只允许一个 Baton 实例（操作系统文件锁，异常退出后自动释放），重复启动会以退出码 73 拒绝。开机启动由用户主动执行 `--install-autostart` 启用：Windows 写入当前用户 Startup 目录的 `Baton.cmd`，macOS 写入 `~/Library/LaunchAgents/com.fongap.baton.plist`，Linux 写入 `~/.config/autostart/baton.desktop`；`--uninstall-autostart` 只移除该入口，不删除配置与数据。设置 `BATON_AUTOSTART_DIR` 可覆盖目标目录（用于便携部署或验收）。
 
-桌面环境默认启用系统托盘（Windows/macOS 始终尝试；Linux 仅在存在 `DISPLAY`/`WAYLAND_DISPLAY` 时启用），可用 `--tray`/`--no-tray` 或 `BATON_TRAY=1/0` 显式控制。托盘菜单提供 “Open Baton console” 与 “Quit Baton”；托盘不可用时仅记录错误，不阻止网关服务启动。Windows/macOS 托盘使用 `tray-icon` + `tao` 事件循环（服务运行在独立线程），Linux 使用纯 Rust 的 `ksni`（StatusNotifierItem/D-Bus）。
+桌面环境默认启用独立客户端窗口与系统托盘（Windows/macOS 始终尝试；Linux 仅在存在 `DISPLAY`/`WAYLAND_DISPLAY` 时启用），可用 `--tray` 启用，或用 `--no-tray` / `BATON_TRAY=0` 进入无界面服务模式。窗口使用系统 WebView 渲染本机控制台，不打开外部浏览器；窗口关闭后服务继续在托盘运行，托盘菜单可重新打开窗口或退出 Baton。托盘/窗口不可用时记录错误，不阻止网关服务启动。桌面包启用 `desktop-ui` Cargo feature；Docker 构建不启用该 feature。Windows/macOS 托盘与窗口使用 `tray-icon`、`tao` 和 `wry`，Linux 使用 `ksni` 与 `wry`。
 
 ## 配置
 
@@ -186,7 +188,9 @@ baton --help
 - `desktop-windows-x64`（`x86_64-pc-windows-msvc`）
 - `desktop-macos-arm64`（`aarch64-apple-darwin`）
 
-发布构建步骤：安装前端依赖并构建控制台 → `cargo build --release --locked --target <target>` → 打包原生二进制、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`README.md`、`VERSION`、`config.example.json` 与 `scripts/` 安装/卸载脚本 → `accept-desktop.mjs` 在目标平台真实启动二进制并验证健康检查、静态资源、管理鉴权与状态接口。
+发布构建步骤：安装前端依赖并构建控制台 → `cargo build --release --locked --features desktop-ui --target <target>` → 打包原生二进制、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`README.md`、`VERSION`、`config.example.json` 与 `scripts/` 安装/卸载脚本 → `accept-desktop.mjs` 在目标平台真实启动二进制并验证健康检查、静态资源、管理鉴权与状态接口。
+
+客户端窗口使用系统 WebView：Windows 需要 WebView2 Runtime，macOS 使用系统 WebKit，Linux 需要 GTK 与 WebKitGTK。Linux 桌面构建与运行需在对应发行版准备 WebKitGTK 开发/运行组件；Docker 服务不启用客户端窗口。
 
 解压归档后可直接用随包脚本安装/卸载（默认保留用户数据，`--purge-data` 显式清除）：
 
@@ -255,7 +259,7 @@ cargo clippy --locked --all-targets -- -D warnings
 
 - **Docker 真实运行验证**：当前开发机未安装 Docker，`build-docker.mjs` 只完成脚本级测试；需要在具备 Docker Buildx 的环境或中央 Release 构建链执行 OCI 构建与容器实跑验收。
 - **macOS 构建与签名/公证**：本地为 Windows，`desktop-macos-arm64` 需在 macOS runner 执行构建、验收及后续签名/公证；当前未取得签名凭据。
-- **ClashEdge UI 借鉴**：控制台采用 ClashEdge Clear Edge 风格的紧凑布局、线框图标、Segmented 控件、状态核心与 Design Tokens 分层思路，并按 Baton 品牌色 `#005A9C` 与零框架 TypeScript 架构落地；不引入 Tauri、Mihomo、VPN 或代理业务代码。
+- **ClashEdge UI 借鉴**：控制台采用 ClashEdge Clear Edge 风格的紧凑布局、线框图标、Segmented 控件、状态核心与 Design Tokens 分层思路，并按 Baton 品牌色 `#2458CC` 与零框架 TypeScript 架构落地；不引入 Tauri、Mihomo、VPN 或代理业务代码。
 - **中央公共 CI Rust 工具链**：中央 CI 已固定 `AW_RUST_VERSION=1.100.1`（`policies/dependency-versions.json` 的 `tool:rust`），Baton 的 Linux 中央 CI 已实际编译并运行 `cargo test --locked --all-targets`；Baton 发布的 `setup_rust: true` 与中央工具链一致。
 - **系统凭据库**：已通过 `keyring` 接入 Windows Credential Manager、macOS Keychain 与 Linux Secret Service 后端；Windows 管理令牌、网关密钥与上游凭据三条链路已用真实 Credential Manager 验证（错误环境变量值被拒绝），macOS/Linux 后端仍待在对应平台实机验证。
 - **Desktop 平台化能力**：已实现并验证同数据目录单实例文件锁（重复启动退出码 73）、用户主动启用的跨平台开机启动入口、随归档分发的安装/卸载脚本、更新器（校验暂存/事务替换/回滚与崩溃恢复/远程签名策略）、本地网页图形安装向导和跨平台系统托盘（Windows 实机启动；Linux 编译通过；macOS/Linux 实机交互待验证）；代码签名、公证与正式发布仍需外部凭据和中央发布门禁。

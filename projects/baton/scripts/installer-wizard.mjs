@@ -59,7 +59,7 @@ function renderPage({ nonce, defaults }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Baton 安装向导</title>
 <style nonce="${nonce}">
-:root { color-scheme: light dark; --brand: #005A9C; }
+:root { color-scheme: light dark; --brand: #2458CC; }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif; background: #f5f6f8; color: #15171b; line-height: 1.5; }
 main { max-width: 760px; margin: 32px auto; padding: 0 16px 40px; }

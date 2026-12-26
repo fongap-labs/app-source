@@ -20,10 +20,14 @@
 ## 组件与设计体系
 
 - 单一前端方案：原生 TypeScript ES Modules + CSS 变量，无框架运行时；不引入 Vue/React/Element/Tailwind 等第二套体系。
-- 单一视觉权威：`web/design/tokens.json`（品牌主色 `#005A9C`、浅色/深色语义色、字体、字号、间距、圆角、边框、布局断点、动效时长、阴影）。
+- 桌面客户端：Windows/macOS/Linux 桌面归档启用 Tao + Wry 窗口壳，通过本机回环 HTTP 服务复用控制台与管理会话；窗口关闭隐藏到托盘，显式退出菜单结束进程；不启动系统浏览器。Docker 与无桌面构建不启用 WebView feature。
+- UI 源码在三种桌面客户端与 Docker 间共享。桌面客户端使用启动时生成的短期内存能力令牌直接进入主界面；HTTP 根页面没有令牌时拒绝响应，浏览器登录端点关闭，管理写操作仍要求 CSRF 标记。Docker 构建保留浏览器登录与现有会话流程。
+- WebView 导航限定在当前 Baton 回环服务来源，外部新窗口默认不创建；Docker 管理 API 继续使用同源会话与现有 CSRF 校验。
+- 原生窗口初始尺寸及最小尺寸来自 Design Tokens，避免与控制台设计变量分叉。
+- 单一视觉权威：`web/design/tokens.json`（品牌主色 `#2458CC`、浅色/深色语义色、字体、字号、间距、圆角、边框、布局断点、动效时长、阴影）。
 - 构建脚本 `web/scripts/build.mjs`：从 Tokens 生成 CSS 变量与图标 SVG；拒绝 `styles.css` 中的字面量颜色；执行浅色/深色关键对比度校验（≥4.5:1）；编译 TS 到 `web/dist`；由 Rust `build.rs` 生成资源表并以 `include_bytes!` 内嵌。
 - 依赖：TypeScript `7.0.2` 仅作为构建/类型检查开发依赖，生产包无 Node.js/前端服务运行时。
-- ClashEdge 设计借鉴：参考 `akaspyrean/clashedge@52f30f8d421f09c848258a79fdfa9bda242145bc` 的 Clear Edge 设计体系，在零框架 TypeScript 架构中适配紧凑侧栏、线框图标、圆角/中性色 Token、状态核心环、Segmented 控件与延迟 Sparkline；品牌色保持 `#005A9C`，不引入 Tauri、Mihomo、VPN 或代理业务。
+- ClashEdge 设计借鉴：参考 `akaspyrean/clashedge@52f30f8d421f09c848258a79fdfa9bda242145bc` 的 Clear Edge 设计体系，在零框架 TypeScript 架构中适配紧凑侧栏、线框图标、圆角/中性色 Token、状态核心环、Segmented 控件与延迟 Sparkline；品牌色保持 `#2458CC`，不引入 Tauri、Mihomo、VPN 或代理业务。
 
 ## 交互与无障碍
 
@@ -41,7 +45,7 @@
 - `node web/scripts/build.mjs`：生成 TypeScript 模块、`app.css`、`icon.svg`、`index.html`；对比度检查通过。
 - `node --test web/tests/*.test.mjs`：10 个测试通过（键集/占位符、主题、格式化、品牌 Token、禁止旧运行时、归档与 Docker/Desktop 脚本、发布清单、Dockerfile 约束）。
 - 真实浏览器（Edge/Chromium headless 与 OpenCode 浏览器）：登录 → 概览 → 隐私脱敏预览 → 路由预览 → 接入配置生成 → 设置主题/语言切换全部成功；新会话无控制台错误；截图保存在本地构建目录 `target/ui-*.png`（构建产物不入库）。
-- 品牌色：`app.css`、内嵌 `icon.svg` 与登录/主界面使用 `#005A9C`；无旧 `#2458CC`。
+- 品牌色：`app.css`、内嵌 `icon.svg` 与登录/主界面使用 `#2458CC`。
 
 ## 未在本机完成的验收项
 

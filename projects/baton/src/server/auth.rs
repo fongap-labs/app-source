@@ -11,6 +11,8 @@ use std::sync::Arc;
 pub enum AdminAuthMethod {
     Bearer,
     Cookie,
+    #[cfg(feature = "desktop-ui")]
+    Client,
 }
 
 pub async fn require_admin(
@@ -27,9 +29,11 @@ pub async fn require_admin(
     let (method, session_token) = match authenticate_admin(&state, &headers) {
         Some(AuthOutcome::Bearer) => (AdminAuthMethod::Bearer, None),
         Some(AuthOutcome::Cookie(token)) => (AdminAuthMethod::Cookie, Some(token)),
+        #[cfg(feature = "desktop-ui")]
+        Some(AuthOutcome::Client) => (AdminAuthMethod::Client, None),
         None => return simple_error(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", &request_id),
     };
-    if method == AdminAuthMethod::Cookie
+    if method != AdminAuthMethod::Bearer
         && !matches!(request.method().as_str(), "GET" | "HEAD" | "OPTIONS")
     {
         let csrf_ok = request
@@ -56,6 +60,8 @@ pub struct SessionToken(pub String);
 enum AuthOutcome {
     Bearer,
     Cookie(String),
+    #[cfg(feature = "desktop-ui")]
+    Client,
 }
 
 pub fn is_admin_authenticated(state: &AppState, headers: &HeaderMap) -> bool {
@@ -63,6 +69,15 @@ pub fn is_admin_authenticated(state: &AppState, headers: &HeaderMap) -> bool {
 }
 
 fn authenticate_admin(state: &AppState, headers: &HeaderMap) -> Option<AuthOutcome> {
+    #[cfg(feature = "desktop-ui")]
+    if let Some(token) = headers
+        .get("x-baton-client")
+        .and_then(|value| value.to_str().ok())
+    {
+        if state.validate_client_token(token) {
+            return Some(AuthOutcome::Client);
+        }
+    }
     if let Some(value) = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())

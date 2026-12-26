@@ -18,6 +18,12 @@ export class ApiError extends Error {
   }
 }
 
+let clientToken: string | null = null;
+
+export function setClientToken(token: string | null): void {
+  clientToken = token;
+}
+
 interface ApiOptions {
   method?: string;
   body?: unknown;
@@ -26,6 +32,7 @@ interface ApiOptions {
 export async function apiRequest<T>(path: string, options: ApiOptions = {}): Promise<T> {
   const method = options.method ?? "GET";
   const headers: Record<string, string> = { Accept: "application/json" };
+  if (clientToken) headers["X-Baton-Client"] = clientToken;
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (method !== "GET" && method !== "HEAD") headers["X-Baton-CSRF"] = "1";
   const response = await fetch(path, {

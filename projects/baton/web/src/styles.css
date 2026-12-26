@@ -181,29 +181,6 @@ a:hover {
 .nav-button[aria-current="page"] .icon {
   opacity: 1;
 }
-.sidebar-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--baton-space-sm);
-  padding: var(--baton-space-sm) var(--baton-space-sm) var(--baton-space-xs);
-  color: var(--baton-color-text-muted);
-  font-size: var(--baton-text-xs);
-  border-top: var(--baton-border-width) solid var(--baton-color-border);
-}
-.service-dot {
-  width: var(--baton-space-sm);
-  height: var(--baton-space-sm);
-  border-radius: var(--baton-radius-pill);
-  display: inline-block;
-  background: var(--baton-color-text-muted);
-}
-.service-dot.ok {
-  background: var(--baton-color-success);
-}
-.service-dot.warn {
-  background: var(--baton-color-warning);
-}
 .main-column {
   min-width: 0;
   display: flex;
@@ -974,9 +951,6 @@ a:hover {
     padding: 0 var(--baton-space-sm);
     font-size: var(--baton-text-md);
     white-space: nowrap;
-  }
-  .sidebar-footer {
-    display: none;
   }
   .topbar {
     min-height: auto;

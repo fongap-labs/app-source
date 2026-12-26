@@ -32,8 +32,9 @@ projects/baton/
 | 网关内核 | Rust 2024，单一 `baton` crate/bin | v4.2 唯一权威内核；当前规模不需要拆分 crate |
 | HTTP 服务 | Axum 0.8 + Tokio 1.55 | 与 Rust 1.100.1 工具链兼容，内嵌资源与流式响应支持成熟 |
 | 上游客户端 | Reqwest 0.12 + rustls（ring provider） | 统一连接池、流式 body、SOCKS/HTTP 代理、自定义 CA、禁用重定向 |
-| 前端框架 | 零框架原生 TypeScript 模块 + CSS Design Tokens | 保持单一前端体系；借鉴 ClashEdge Clear Edge 的紧凑界面、控件与 Token 分层，但采用 Baton 自有实现与品牌 `#005A9C` |
-| 令牌 | `web/design/tokens.json` 单一来源 | 生成 CSS 变量、校验品牌 `#005A9C` 与对比度；控制台禁止字面量颜色 |
+| 前端框架 | 零框架原生 TypeScript 模块 + CSS Design Tokens | 保持单一前端体系；借鉴 ClashEdge Clear Edge 的紧凑界面、控件与 Token 分层，但采用 Baton 自有实现与品牌 `#2458CC` |
+| 桌面客户端窗口 | Tao + Wry 系统 WebView（`desktop-ui` feature） | 提供独立桌面窗口而不启动外部浏览器；窗口只允许导航到当前本机回环服务；桌面构建启用，Docker 构建不启用 |
+| 令牌 | `web/design/tokens.json` 单一来源 | 生成 CSS 变量、校验品牌 `#2458CC` 与对比度；控制台禁止字面量颜色 |
 | 控制台内嵌 | Rust `build.rs` 生成资源表并 `include_bytes!` | 生产无 Node.js/pnpm/静态服务依赖 |
 | 凭据来源 | 环境变量、受控密钥文件（Docker Secrets 兼容）或系统凭据库（Windows Credential Manager / macOS Keychain / Linux Secret Service） | 配置与序列化中无明文密钥；密钥头字段在配置层被拒绝；每组引用三选一互斥且凭据库服务/账号成对校验；启动期预检上游 keyring 并缓存于进程内，避免请求路径同步访问系统凭据库 |
 | 存储 | 版本化 JSON 台账 + 原子私密写入 + 备份 | 现有 Baton 无运行时数据库；请求日志仅元数据且严格有界；避免为形式引入 SQLite |
@@ -52,7 +53,7 @@ projects/baton/
 | `fongap-labs/delta` main `648d4a0b...` | REFERENCE_ONLY | 借鉴取消/SSE 帧/SSRF 防护/原子私有写/进程生命周期模式；不引入 Agent 内核、Tauri、SQLite 捆绑重型依赖或审批/沙箱系统 |
 | `fongap-labs/ai-gateway` main `99c00378...` | REFERENCE_ONLY | 参考协议矩阵、错误归一、重试预算与测试向量；排除 Cloudflare Worker/D1/KV/Service Binding 架构 |
 | `yetone/magpie@9758cb0e...`（MIT） | REFERENCE_ONLY | 参考产品路由/故障/隐私/代理经验；未复制 Go 源码 |
-| `akaspyrean/clashedge@52f30f8d...`（GPL-3.0-only） | ADAPT | 借鉴 Clear Edge 紧凑布局、线框图标、状态核心、Sparkline、Segmented 控件与 Token 分层，按 Baton `#005A9C` 品牌与零框架 TypeScript 架构适配；不引入 Tauri/Mihomo/VPN 业务 |
+| `akaspyrean/clashedge@52f30f8d...`（GPL-3.0-only） | ADAPT | 借鉴 Clear Edge 紧凑布局、线框图标、状态核心、Sparkline、Segmented 控件与 Token 分层，按 Baton `#2458CC` 品牌与零框架 TypeScript 架构适配；不引入 Tauri/Mihomo/VPN 业务 |
 | `action-worker` main `32b67fa8...` | KEEP / 接入 | 复用发布契约、app-source grants、runner profiles；中央 CI 固定 Rust 1.100.1 并实际编译/测试 Baton |
 
 ## 协议实现说明

@@ -60,20 +60,19 @@ test("theme choices resolve deterministic light and dark modes", () => {
 
 test("built console uses token-driven Baton brand and avoids old stack references", () => {
   const tokens = JSON.parse(readFileSync(join(webRoot, "design", "tokens.json"), "utf8"));
-  assert.equal(tokens.brand.primary.toUpperCase(), "#005A9C");
+  assert.equal(tokens.brand.primary.toUpperCase(), "#2458CC");
   const css = readFileSync(join(dist, "app.css"), "utf8");
-  assert.ok(css.includes("--baton-brand-primary: #005A9C"));
-  assert.ok(!css.includes("#2458CC"));
+  assert.ok(css.includes("--baton-brand-primary: #2458CC"));
   assert.ok(css.includes("prefers-reduced-motion"));
   assert.ok(css.includes(":focus-visible"));
   assert.ok(css.includes("--baton-color-surface"));
   const html = readFileSync(join(dist, "index.html"), "utf8");
-  assert.ok(html.includes('type="module" src="/app.js"'));
+  assert.ok(html.includes('type="module" src="/app.js?client_token=__BATON_CLIENT_TOKEN__"'));
   assert.ok(html.includes('href="/app.css"'));
   assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html));
   assert.ok(!/tauri|mihomo|electron/i.test(html));
   const icon = readFileSync(join(dist, "icon.svg"), "utf8");
-  assert.ok(icon.includes("#005A9C"));
+  assert.ok(icon.includes("#2458CC"));
   const jsFiles = readdirSync(dist).filter((name) => name.endsWith(".js"));
   assert.ok(jsFiles.length >= 6);
   for (const file of jsFiles) {

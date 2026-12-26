@@ -17,6 +17,7 @@ fn config_shape_and_defaults_are_stable() {
 }
 
 #[tokio::test]
+#[cfg(not(feature = "desktop-ui"))]
 async fn admin_requires_authentication_and_csrf_for_cookie_mutations() {
     let temp = TempDir::new("admin-auth");
     let app = start_site(base_config(&temp), &temp).await;
@@ -230,7 +231,91 @@ async fn gateway_authentication_is_separate_from_admin() {
     assert_eq!(admin_no_auth.status(), 401);
 }
 
+#[cfg(feature = "desktop-ui")]
 #[tokio::test]
+async fn desktop_client_is_required_and_browser_login_is_disabled() {
+    let temp = TempDir::new("desktop-client-only");
+    let app = start_site(base_config(&temp), &temp).await;
+    let http = client();
+
+    let browser_page = http
+        .get(format!("{}/", app.base))
+        .send()
+        .await
+        .expect("browser page");
+    assert_eq!(browser_page.status(), 403);
+    assert_eq!(
+        browser_page.json::<Value>().await.expect("page error")["code"],
+        "CLIENT_ONLY"
+    );
+
+    let guessed_page = http
+        .get(format!("{}/?client_token=invalid", app.base))
+        .send()
+        .await
+        .expect("page with invalid client token");
+    assert_eq!(guessed_page.status(), 403);
+
+    let client_page = http
+        .get(format!(
+            "{}/?client_token={}",
+            app.base, app.state.client_token
+        ))
+        .send()
+        .await
+        .expect("client page");
+    assert_eq!(client_page.status(), 200);
+    let html = client_page.text().await.expect("client html");
+    assert!(html.contains(&format!("client_token={}", app.state.client_token)));
+
+    let browser_login = http
+        .post(format!("{}/api/session", app.base))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(json!({"token": ADMIN_TOKEN}).to_string())
+        .send()
+        .await
+        .expect("browser login");
+    assert_eq!(browser_login.status(), 403);
+    assert_eq!(
+        browser_login.json::<Value>().await.expect("login error")["code"],
+        "CLIENT_ONLY"
+    );
+
+    let unauthorized = http
+        .get(format!("{}/api/state", app.base))
+        .send()
+        .await
+        .expect("unauthorized state");
+    assert_eq!(unauthorized.status(), 401);
+    let invalid_client = http
+        .get(format!("{}/api/state", app.base))
+        .header("x-baton-client", "invalid-client-token")
+        .send()
+        .await
+        .expect("invalid client state");
+    assert_eq!(invalid_client.status(), 401);
+
+    let client_state = http
+        .get(format!("{}/api/state", app.base))
+        .header("x-baton-client", &app.state.client_token)
+        .send()
+        .await
+        .expect("client state");
+    assert_eq!(client_state.status(), 200);
+
+    let missing_csrf = http
+        .post(format!("{}/api/mask-preview", app.base))
+        .header("x-baton-client", &app.state.client_token)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(json!({"text": "private@example.com"}).to_string())
+        .send()
+        .await
+        .expect("client mutation without csrf");
+    assert_eq!(missing_csrf.status(), 403);
+}
+
+#[tokio::test]
+#[cfg(not(feature = "desktop-ui"))]
 async fn session_status_and_config_api_are_bounded_and_backed_up() {
     let temp = TempDir::new("session-config");
     let site_temp_path = temp.path().join("config.json");
@@ -312,6 +397,7 @@ async fn session_status_and_config_api_are_bounded_and_backed_up() {
 }
 
 #[tokio::test]
+#[cfg(not(feature = "desktop-ui"))]
 async fn static_console_is_served_with_csp_and_agent_config_uses_loopback() {
     let temp = TempDir::new("static");
     let app = start_site(base_config(&temp), &temp).await;
@@ -341,7 +427,7 @@ async fn static_console_is_served_with_csp_and_agent_config_uses_loopback() {
         .expect("css");
     assert_eq!(css.status(), 200);
     let css_text = css.text().await.expect("css text");
-    assert!(css_text.contains("#005A9C"));
+    assert!(css_text.contains("#2458CC"));
     let icon = http
         .get(format!("{}/icon.svg", app.base))
         .send()
@@ -349,7 +435,7 @@ async fn static_console_is_served_with_csp_and_agent_config_uses_loopback() {
         .expect("icon");
     assert_eq!(icon.status(), 200);
     let icon_text = icon.text().await.expect("icon text");
-    assert!(icon_text.contains("#005A9C"));
+    assert!(icon_text.contains("#2458CC"));
 
     let agent = http
         .post(format!("{}/api/agent-config", app.base))

@@ -53,6 +53,7 @@ Baton 的 Rust 依赖通过 `Cargo.lock` 固定版本，前端构建依赖通过
 - zip — MIT（含 zopfli Apache-2.0）
 - tray-icon — MIT OR Apache-2.0
 - tao — Apache-2.0
+- wry — Apache-2.0 OR MIT（桌面客户端系统 WebView 容器）
 - ksni — Unlicense
 - TypeScript（仅开发与构建期）— Apache-2.0
 - Node.js（仅构建与测试期，不进入生产镜像/Desktop 产物）— MIT 及其他开源许可

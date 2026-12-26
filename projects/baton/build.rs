@@ -3,6 +3,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 fn main() {
+    println!("cargo:rerun-if-changed=assets/baton.ico");
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        let mut resource = winresource::WindowsResource::new();
+        resource.set_icon("assets/baton.ico");
+        resource
+            .compile()
+            .expect("unable to embed Baton Windows application icon");
+    }
+
     println!("cargo:rerun-if-env-changed=BATON_VERSION");
     let version = env::var("BATON_VERSION")
         .unwrap_or_else(|_| env::var("CARGO_PKG_VERSION").expect("package version"));

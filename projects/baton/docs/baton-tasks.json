@@ -1,0 +1,190 @@
+{
+  "baseline": {
+    "remote": "https://github.com/fongap-labs/app-source",
+    "default_branch": "main",
+    "sha": "79169f68c41bb59f5e989efe6e8e97cfa723dc0d",
+    "work_branch": "feat/baton-product-completion",
+    "target_dir": "projects/baton/",
+    "reference": "https://github.com/yetone/magpie",
+    "rust": "1.100.1",
+    "node": "v26.13.0 (project engine 24.24.0)",
+    "rust_deps": "axum 0.8.9, tokio 1.55, reqwest 0.12.24 (rustls), serde, serde_json, keyring 4.2, regex, tracing, url, zip/tar, tao/wry/resvg (desktop-ui)",
+    "web_deps": "typescript 7.0.2 (zero-framework vanilla TS)",
+    "commands": {
+      "ci": "node scripts/ci.mjs",
+      "rust_tests": "cargo test --locked --all-targets",
+      "web_typecheck": "npm --prefix web run typecheck",
+      "web_build": "node web/scripts/build.mjs",
+      "web_tests": "node --test web/tests/*.test.mjs",
+      "desktop_build": "node scripts/build-desktop.mjs --target x86_64-pc-windows-msvc --version 0.1.0 --output-dir target/release-assets",
+      "docker_build": "node scripts/build-docker.mjs"
+    },
+    "api_routes": [
+      "GET /healthz, GET /",
+      "GET POST DELETE /api/session",
+      "GET /api/state, /api/usage, /api/logs, /api/models, /api/providers, /api/config",
+      "POST /api/route-preview, /api/mask-preview, /api/agent-config",
+      "PUT /api/config",
+      "POST /v1/chat/completions, POST /v1/messages, GET /v1/models, GET /v1beta/models, POST /v1beta/models/{model_action}"
+    ],
+    "frontend_views": ["overview", "providers", "models", "routing", "access", "privacy", "observability", "settings"],
+    "config_storage": "versioned JSON (schema_version=1), atomic write + backup in src/storage/mod.rs; credentials referenced via env/file/keyring, never plaintext in config",
+    "delivery": "Desktop (Tao+Wry native binary archive) and Docker (multi-stage OCI)",
+    "baseline_tests": "node scripts/ci.mjs passed: web typecheck, web build, 4 web test files, all Rust integration test binaries passed",
+    "preexisting_working_tree": "Uncommitted desktop-ui/native window changes (26 files + assets/baton.ico, src/desktop_ui.rs) preserved on construction branch"
+  },
+  "feature_checks": [
+    { "feature": "API gateway forwarding", "chain": "gateway.rs -> forward/mod.rs -> config/upstreams", "status": "PARTIAL", "note": "Chat/Messages/Gemini passthrough; Responses API missing" },
+    { "feature": "Streaming responses", "chain": "gateway.rs -> forward/sse.rs -> core/protocol.rs", "status": "PARTIAL", "note": "SSE present; regression tests needed" },
+    { "feature": "Multi-account scheduling", "chain": "core/routing.rs -> config/upstreams[].accounts", "status": "PARTIAL", "note": "Rotation/cooldown present; no affinity, no UI" },
+    { "feature": "Provider management", "chain": "views/providers.ts -> /api/providers", "status": "PARTIAL", "note": "Read-only table; no CRUD/test/presets" },
+    { "feature": "Membership subscription auth", "chain": "config/entitlements (static) -> core/routing.rs", "status": "MISSING", "note": "Only static member status field; no real OAuth/refresh/quota" },
+    { "feature": "Custom API management", "chain": "config/upstreams -> /api/config", "status": "PARTIAL", "note": "Requires manual JSON config; no UI/connection test" },
+    { "feature": "Model management", "chain": "views/models.ts -> /api/models", "status": "PARTIAL", "note": "Read-only catalog; no discovery/test/enable/disable" },
+    { "feature": "Routing management", "chain": "views/routing.ts -> /api/route-preview", "status": "PARTIAL", "note": "Preview only; no settings/effective policy" },
+    { "feature": "Session masking", "chain": "privacy/mod.rs -> /api/mask-preview -> forward", "status": "PARTIAL", "note": "Engine active in request path; no mode/custom rules UI" },
+    { "feature": "Agent wiring", "chain": "views/access.ts -> /api/agent-config", "status": "PARTIAL", "note": "Hardcoded baton-local key; no detection/preview/backup/restore/test" },
+    { "feature": "Config persistence & apply", "chain": "views/settings.ts -> /api/config PUT -> storage::save_config_atomic", "status": "PARTIAL", "note": "Saves file only, applied=false restartRequired=true; no atomic runtime swap/rollback/UI" },
+    { "feature": "Membership quota", "chain": "config/upstreams[].quota", "status": "PARTIAL", "note": "Static config value only; no upstream query" },
+    { "feature": "OpenAI Responses API", "chain": "none", "status": "MISSING", "note": "No /v1/responses route" },
+    { "feature": "Settings page", "chain": "views/settings.ts", "status": "PARTIAL", "note": "Appearance, language, read-only runtime info only" }
+  ],
+  "tasks": [
+    {
+      "id": "T001", "phase": 0, "title": "Inspect repository baseline", "status": "PASS",
+      "dependencies": [],
+      "files": ["projects/baton/Cargo.toml", "projects/baton/web/package.json", "projects/baton/src/server/mod.rs", "projects/baton/web/src/app.ts", "projects/baton/scripts/ci.mjs"],
+      "verification": ["git rev-parse HEAD == origin/main", "node scripts/ci.mjs"],
+      "evidence": ["HEAD 79169f68; CI passed (web typecheck, web build, web tests, Rust tests)"],
+      "blocker": null
+    },
+    {
+      "id": "T002", "phase": 0, "title": "Build feature check matrix", "status": "PASS",
+      "dependencies": ["T001"],
+      "files": ["projects/baton/docs/baton-tasks.json"],
+      "verification": ["Every feature has chain + status PASS/PARTIAL/MISSING/FAIL/BLOCKED"],
+      "evidence": ["feature_checks contains 14 baseline features"],
+      "blocker": null
+    },
+    {
+      "id": "T003", "phase": 0, "title": "Create resumable task ledger", "status": "PASS",
+      "dependencies": ["T002"],
+      "files": ["projects/baton/docs/baton-tasks.json"],
+      "verification": ["JSON parses", "all tasks present with status/dependencies/verification/evidence"],
+      "evidence": ["node -e JSON.parse(baton-tasks.json)"],
+      "blocker": null
+    },
+    {
+      "id": "T101", "phase": 1, "title": "Unify config source with validation, atomic write, rollback", "status": "PENDING",
+      "dependencies": ["T003"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T102", "phase": 1, "title": "Implement config hot-apply and real saved/applied/restartRequired status", "status": "PENDING",
+      "dependencies": ["T101"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T103", "phase": 1, "title": "Extend web/src/api.ts with config get/validate/save/apply/restore/status", "status": "PENDING",
+      "dependencies": ["T102"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T201", "phase": 2, "title": "Provider full CRUD, enable/disable, copy, connection test UI+API", "status": "PENDING",
+      "dependencies": ["T103"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T202", "phase": 2, "title": "Centralized preset provider catalog", "status": "PENDING",
+      "dependencies": ["T103"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T203", "phase": 2, "title": "Key storage (keyring/env/secret file), masked reads, explicit delete", "status": "PENDING",
+      "dependencies": ["T201", "T202"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T204", "phase": 2, "title": "Real upstream connection test with classified errors", "status": "PENDING",
+      "dependencies": ["T201"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T301", "phase": 3, "title": "Audit Magpie subscription implementations and authorization matrix", "status": "PENDING",
+      "dependencies": ["T003"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T302", "phase": 3, "title": "Unified subscription account interface in Rust core", "status": "PENDING",
+      "dependencies": ["T301"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T303", "phase": 3, "title": "Real membership login/refresh/logout/validate/models/send_request", "status": "PENDING",
+      "dependencies": ["T302"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T304", "phase": 3, "title": "Real upstream quota query with unavailable fallback", "status": "PENDING",
+      "dependencies": ["T303"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T401", "phase": 4, "title": "Model discovery, manual add, search, enable/disable, alias, default, test", "status": "PENDING",
+      "dependencies": ["T103", "T204"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T402", "phase": 4, "title": "Protocol entries incl. /v1/responses", "status": "PENDING",
+      "dependencies": ["T003"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T403", "phase": 4, "title": "Protocol compatibility tests (text, SSE, tools, images, cancel, errors)", "status": "PENDING",
+      "dependencies": ["T402"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T501", "phase": 5, "title": "Agent wiring center (Delta, DSH, OpenCode, Codex, Claude Code, Gemini CLI)", "status": "PENDING",
+      "dependencies": ["T103"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T502", "phase": 5, "title": "Runtime-derived config generation without hardcoded key/port/model", "status": "PENDING",
+      "dependencies": ["T501"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T503", "phase": 5, "title": "Desktop one-click wiring: detect, preview, backup, apply, verify, restore", "status": "PENDING",
+      "dependencies": ["T502"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T504", "phase": 5, "title": "Docker external address, config generation/copy/download, diagnostics", "status": "PENDING",
+      "dependencies": ["T502"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T601", "phase": 6, "title": "Verify and reuse existing routing core (priority/weight/health/cooldown)", "status": "PENDING",
+      "dependencies": ["T003"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T602", "phase": 6, "title": "User routing modes and advanced settings with paid-switch authorization", "status": "PENDING",
+      "dependencies": ["T601", "T102"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T603", "phase": 6, "title": "Failover rules for 401/403/429/quota/5xx/timeout/cancel", "status": "PENDING",
+      "dependencies": ["T601"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T604", "phase": 6, "title": "Session affinity", "status": "PENDING",
+      "dependencies": ["T602", "T603"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T701", "phase": 7, "title": "Privacy modes (off/standard/custom) and rule types UI+API", "status": "PENDING",
+      "dependencies": ["T102"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T702", "phase": 7, "title": "Masking active in real request path with safe restore", "status": "PENDING",
+      "dependencies": ["T701"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T703", "phase": 7, "title": "Preview shares identical masking logic", "status": "PENDING",
+      "dependencies": ["T702"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T801", "phase": 8, "title": "Overview page with status, accounts, models, usage, quota, charts", "status": "PENDING",
+      "dependencies": ["T103"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T802", "phase": 8, "title": "Usage statistics by period/provider/account/model/client", "status": "PENDING",
+      "dependencies": ["T801"], "files": [], "verification": [], "evidence": [], "blocker": null
+    },
+    {
+      "id": "T803", "phase": 8, "title": "One-click runtime diagnostics with actionable messages", "status": "PENDING",
+      "dependencies": ["T102", "T204"], "files": [], "verification": [], "evidence": [], "blocker": null
+    }
+  ]
+}

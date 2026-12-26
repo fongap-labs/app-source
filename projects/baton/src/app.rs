@@ -39,6 +39,7 @@ pub struct AppState {
     pub ledger_store: LedgerStore,
     pub ledger_dirty: AtomicBool,
     pub admin_token: String,
+    pub client_token: String,
     pub gateway_keys: Vec<String>,
     pub sessions: Mutex<HashMap<String, Instant>>,
     pub login_guard: Mutex<LoginGuard>,
@@ -235,6 +236,7 @@ impl AppState {
             ledger_store,
             ledger_dirty: AtomicBool::new(false),
             admin_token,
+            client_token: random_hex(32),
             gateway_keys,
             sessions: Mutex::new(HashMap::new()),
             login_guard: Mutex::new(LoginGuard::new()),
@@ -248,6 +250,10 @@ impl AppState {
 
     pub fn validate_admin_token(&self, candidate: &str) -> bool {
         secure_eq(candidate, &self.admin_token)
+    }
+
+    pub fn validate_client_token(&self, candidate: &str) -> bool {
+        secure_eq(candidate, &self.client_token)
     }
 
     pub fn validate_gateway_key(&self, candidate: &str) -> bool {

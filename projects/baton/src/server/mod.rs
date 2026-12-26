@@ -78,15 +78,38 @@ async fn healthz() -> Response {
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-async fn index_handler() -> Response {
+async fn index_handler(
+    State(state): State<Arc<AppState>>,
+    Extension(request_id): Extension<RequestId>,
+    uri: Uri,
+) -> Response {
     let Some((bytes, content_type)) = assets::index_html() else {
         return simple_error(StatusCode::INTERNAL_SERVER_ERROR, "ASSET_MISSING", "none");
     };
+    #[cfg(feature = "desktop-ui")]
+    let client_token = {
+        let token = uri
+            .query()
+            .into_iter()
+            .flat_map(|query| url::form_urlencoded::parse(query.as_bytes()))
+            .find(|(name, _)| name == "client_token")
+            .map(|(_, value)| value.into_owned());
+        match token.filter(|token| state.validate_client_token(token)) {
+            Some(token) => token,
+            None => return simple_error(StatusCode::FORBIDDEN, "CLIENT_ONLY", &request_id.0),
+        }
+    };
+    #[cfg(not(feature = "desktop-ui"))]
+    let client_token = {
+        let _ = (state, request_id, uri);
+        String::new()
+    };
+    let html = String::from_utf8_lossy(bytes).replace("__BATON_CLIENT_TOKEN__", &client_token);
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, content_type)
         .header(header::CACHE_CONTROL, "no-store")
-        .body(Body::from(bytes))
+        .body(Body::from(html))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 

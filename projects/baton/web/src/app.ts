@@ -1,4 +1,4 @@
-import { ApiError, fetchSessionStatus, fetchState, logout as apiLogout } from "./api.js";
+import { ApiError, fetchSessionStatus, fetchState, logout as apiLogout, setClientToken } from "./api.js";
 import { clear, el } from "./dom.js";
 import type { Translator } from "./dom.js";
 import { createTranslator, normalizeLocale, type Locale } from "./i18n.js";
@@ -16,6 +16,9 @@ import { renderPrivacy } from "./views/privacy.js";
 import { renderProviders } from "./views/providers.js";
 import { renderRouting } from "./views/routing.js";
 import { renderSettings } from "./views/settings.js";
+
+const clientToken = new URL(import.meta.url).searchParams.get("client_token") || null;
+setClientToken(clientToken);
 
 const VIEWS: readonly ViewId[] = [
   "overview",
@@ -103,6 +106,10 @@ class ConsoleApp {
         this.renderActiveView(true);
       }
     });
+    if (clientToken) {
+      await this.loadClientState();
+      return;
+    }
     try {
       const session = await fetchSessionStatus();
       if (!session.authenticated) {
@@ -114,6 +121,31 @@ class ConsoleApp {
     } catch {
       this.renderLoginScreen();
     }
+  }
+
+  private async loadClientState(): Promise<void> {
+    try {
+      this.state = await fetchState();
+      this.renderShell();
+    } catch {
+      this.renderClientError();
+    }
+  }
+
+  private renderClientError(): void {
+    const t = this.translate();
+    clear(this.root);
+    const retry = el("button", "btn primary", t("topbar.refresh"), { type: "button" });
+    retry.addEventListener("click", () => void this.loadClientState());
+    this.root.append(
+      el("main", "login-shell", [
+        el("section", "login-panel", [
+          el("h1", "login-title", t("app.name")),
+          el("p", "login-description", t("common.requestFailed")),
+          retry,
+        ]),
+      ]),
+    );
   }
 
   private renderLoginScreen(): void {
@@ -202,12 +234,6 @@ class ConsoleApp {
       nav.append(buttonNode);
     }
     sidebar.append(nav);
-    const footer = el("div", "sidebar-footer");
-    footer.append(el("span", "mono", `v${this.state.version}`));
-    const status = el("span", `service-dot ${this.state.configured ? "ok" : "warn"}`);
-    status.setAttribute("aria-hidden", "true");
-    footer.append(status);
-    sidebar.append(footer);
 
     const main = el("div", "main-column");
     const topbar = el("header", "topbar");
@@ -237,14 +263,17 @@ class ConsoleApp {
       localeButton.addEventListener("click", () => this.setLocale(code, true));
       localeGroup.append(localeButton);
     }
-    const logoutButton = el("button", "icon-button", undefined, {
-      type: "button",
-      "aria-label": t("topbar.logout"),
-      title: t("topbar.logout"),
-    });
-    logoutButton.append(createIcon("logout"));
-    logoutButton.addEventListener("click", () => void this.logout());
-    actions.append(refreshButton, themeButton, localeGroup, logoutButton);
+    actions.append(refreshButton, themeButton, localeGroup);
+    if (!clientToken) {
+      const logoutButton = el("button", "icon-button", undefined, {
+        type: "button",
+        "aria-label": t("topbar.logout"),
+        title: t("topbar.logout"),
+      });
+      logoutButton.append(createIcon("logout"));
+      logoutButton.addEventListener("click", () => void this.logout());
+      actions.append(logoutButton);
+    }
     topbar.append(actions);
     const content = el("main", "content");
     this.content = content;
