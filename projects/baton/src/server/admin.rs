@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::process::Command;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 use tracing::warn;
@@ -151,7 +152,7 @@ pub async fn state_handler(
     };
     let payload = json!({
         "version": APP_VERSION,
-        "configured": state.configured,
+        "configured": state.is_configured(),
         "uptime_ms": state.started.elapsed().as_millis() as u64,
         "listen": {
             "host": state.listen_host,
@@ -253,7 +254,7 @@ pub async fn route_preview(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    if !state.configured {
+    if !state.is_configured() {
         return simple_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "GATEWAY_NOT_CONFIGURED",
@@ -706,6 +707,9 @@ fn prepare_config_apply(state: &AppState, config: &Config) -> Result<ConfigApply
 }
 
 fn commit_config_apply(state: &AppState, apply: ConfigApply) {
+    let has_sources = apply.runtime.config.upstreams.iter().any(|upstream| upstream.enabled)
+        || !apply.runtime.config.subscriptions.is_empty();
+    state.configured.store(has_sources, Ordering::Release);
     state.commit_runtime(apply.runtime);
 }
 

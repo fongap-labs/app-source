@@ -87,6 +87,10 @@
 - CI：`node scripts/ci.mjs` → `Baton CI passed`（Web typecheck、Web 构建、Web 测试、Rust 全量测试）
 - Docker：`docker` 命令不可用，BLOCKED
 
-## 11. PR 地址
+## 11. 独立审查修复
 
-见最终交付消息中的 PR 链接（由 `gh pr create` 创建，不自动合并）。
+只读审查子 Agent 发现 6 项高危与多项中低危问题，已全部修复并新增 `tests/review_fixes.rs` 4 项回归测试（含全新安装热配置生效、gateway key 重启稳定、会员 401 自动刷新重试、订阅路径穿越拦截、草稿测试不落盘写密钥、更新保留既有字段）。修复后 `node scripts/ci.mjs`、Desktop 构建与 `accept-desktop.mjs` 再次通过。清单见 `docs/baton-tasks.json` 的 `review_fixes`。
+
+## 12. PR 地址
+
+https://github.com/fongap-labs/app-source/pull/31 （OPEN，未自动合并）

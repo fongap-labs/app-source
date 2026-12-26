@@ -215,6 +215,14 @@ fn base64url(data: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(data)
 }
 
+fn valid_account_id(account_id: &str) -> bool {
+    !account_id.is_empty()
+        && account_id.len() <= 128
+        && account_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
 fn credential_key(account_id: &str) -> String {
     format!("subscription:{account_id}")
 }
@@ -226,6 +234,9 @@ fn credential_path(data_dir: &Path, account_id: &str) -> PathBuf {
 }
 
 pub fn load_credential(data_dir: &Path, account_id: &str) -> Result<SubscriptionCredential, SubError> {
+    if !valid_account_id(account_id) {
+        return Err(SubError::CredentialMissing(account_id.to_string()));
+    }
     let key = credential_key(account_id);
     if let Ok(raw) = crate::config::credential::resolve_keyring_secret(KEYRING_SERVICE, &key) {
         if let Ok(credential) = serde_json::from_str::<SubscriptionCredential>(&raw) {
@@ -243,6 +254,9 @@ pub fn upstream_id(account_id: &str) -> String {
 }
 
 pub fn save_credential(data_dir: &Path, credential: &SubscriptionCredential) -> Result<(), SubError> {
+    if !valid_account_id(&credential.account_id) {
+        return Err(SubError::Upstream("invalid account id".to_string()));
+    }
     let raw = serde_json::to_vec(credential)
         .map_err(|error| SubError::Upstream(error.to_string()))?;
     let key = credential_key(&credential.account_id);
@@ -270,6 +284,9 @@ pub fn save_credential(data_dir: &Path, credential: &SubscriptionCredential) -> 
 }
 
 pub fn delete_credential(data_dir: &Path, account_id: &str) -> Result<(), SubError> {
+    if !valid_account_id(account_id) {
+        return Err(SubError::CredentialMissing(account_id.to_string()));
+    }
     let _ = delete_keyring_secret(KEYRING_SERVICE, &credential_key(account_id));
     let _ = delete_keyring_secret(KEYRING_SERVICE, &format!("upstream:{}", upstream_id(account_id)));
     let token_path = credential_path(data_dir, &upstream_id(account_id)).with_extension("token");

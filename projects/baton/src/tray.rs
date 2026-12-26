@@ -105,7 +105,7 @@ pub async fn spawn_tray(port: Arc<AtomicU16>) -> Result<(), String> {
 #[cfg(all(target_os = "linux", feature = "desktop-ui"))]
 pub async fn spawn_tray(
     port: Arc<AtomicU16>,
-    proxy: tao_linux::event_loop::EventLoopProxy<crate::desktop_ui::ClientEvent>,
+    proxy: tao::event_loop::EventLoopProxy<crate::desktop_ui::ClientEvent>,
 ) -> Result<(), String> {
     use ksni::Tray as TrayTrait;
     use ksni::TrayMethods;
@@ -113,7 +113,7 @@ pub async fn spawn_tray(
 
     #[derive(Debug)]
     struct BatonTray {
-        proxy: tao_linux::event_loop::EventLoopProxy<crate::desktop_ui::ClientEvent>,
+        proxy: tao::event_loop::EventLoopProxy<crate::desktop_ui::ClientEvent>,
     }
 
     impl TrayTrait for BatonTray {

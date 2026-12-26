@@ -205,8 +205,9 @@ pub fn run_with_tray(port: u16, client_token: &str) -> Result<(), String> {
         eprintln!("unable to create system tray: {error}");
     }
     let _tray_icon = tray_icon.ok();
-    let _ = webview;
+    let _webview = webview;
     event_loop.run(move |event, _, control_flow| {
+        let _ = &_webview;
         *control_flow = ControlFlow::Wait;
         match event {
             Event::WindowEvent {

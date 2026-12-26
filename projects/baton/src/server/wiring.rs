@@ -209,18 +209,19 @@ pub async fn verify_handler(
         Err(response) => return response,
     };
     let client = value.get("client").and_then(Value::as_str).unwrap_or("delta").to_string();
-    let parsed_url = value
-        .get("gatewayUrl")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(ToString::to_string);
-    let url = parsed_url.unwrap_or_else(|| state.gateway_url.clone());
-    let key = value
-        .get("apiKey")
-        .and_then(Value::as_str)
-        .map(ToString::to_string)
-        .unwrap_or_else(|| gateway_key(&state).unwrap_or("").to_string());
+    let configured_url = gateway_url(&state).unwrap_or_else(|_| state.gateway_url.clone());
+    if let Some(requested) = value.get("gatewayUrl").and_then(Value::as_str) {
+        if requested.trim().trim_end_matches('/') != configured_url.trim_end_matches('/') {
+            return error_response(StatusCode::BAD_REQUEST, "INVALID_GATEWAY_URL", &request_id.0);
+        }
+    }
+    if let Some(requested) = value.get("apiKey").and_then(Value::as_str) {
+        if gateway_key(&state) != Some(requested) {
+            return error_response(StatusCode::FORBIDDEN, "INVALID_GATEWAY_KEY", &request_id.0);
+        }
+    }
+    let url = configured_url;
+    let key = gateway_key(&state).unwrap_or("").to_string();
     if key.is_empty() {
         return error_response(StatusCode::BAD_REQUEST, "GATEWAY_KEY_MISSING", &request_id.0);
     }
@@ -278,9 +279,10 @@ fn apply_minimal_edit(path: &Path, format: &str, payload: &Value) -> Result<Vec<
     match format {
         "toml" => {
             let addition = payload["content"].as_str().unwrap_or("");
-            let mut text = String::from_utf8_lossy(&existing).to_string();
+            let text = String::from_utf8_lossy(&existing).to_string();
             let mut kept = Vec::new();
             let mut skip = false;
+            let mut in_top_level = true;
             for line in text.lines() {
                 if line.trim() == "[model_providers.baton]" {
                     skip = true;
@@ -289,16 +291,20 @@ fn apply_minimal_edit(path: &Path, format: &str, payload: &Value) -> Result<Vec<
                 if skip && line.starts_with('[') {
                     skip = false;
                 }
-                if !skip {
-                    kept.push(line);
+                if skip {
+                    continue;
                 }
+                if line.starts_with('[') {
+                    in_top_level = false;
+                }
+                if in_top_level
+                    && (line.starts_with("model = ") || line.starts_with("model_provider = "))
+                {
+                    continue;
+                }
+                kept.push(line);
             }
-            text = kept.join("\n");
-            text = text
-                .lines()
-                .filter(|line| !line.starts_with("model = ") && !line.starts_with("model_provider = "))
-                .collect::<Vec<_>>()
-                .join("\n");
+            let mut text = kept.join("\n");
             if !text.trim().is_empty() {
                 text.push('\n');
             }
@@ -420,7 +426,7 @@ pub async fn restore_handler(
     let backup = match journal.get("backup").and_then(Value::as_str) {
         Some(backup) => PathBuf::from(backup),
         None => {
-            let _ = atomic_write(&path, b"", true);
+            let _ = std::fs::remove_file(&path);
             let _ = std::fs::remove_file(&journal_path);
             return axum::Json(json!({"restored": true})).into_response();
         }

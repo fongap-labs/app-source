@@ -27,6 +27,19 @@ use tokio_stream::wrappers::ReceiverStream;
 
 const MAX_SSE_EVENT_BYTES: usize = 2 * 1024 * 1024;
 
+struct RequestMetaGuard {
+    state: Arc<AppState>,
+    id: String,
+}
+
+impl Drop for RequestMetaGuard {
+    fn drop(&mut self) {
+        if let Ok(mut map) = self.state.request_meta.lock() {
+            map.remove(&self.id);
+        }
+    }
+}
+
 struct InboundOptions<'a> {
     protocol: Protocol,
     path: &'a str,
@@ -162,7 +175,7 @@ pub async fn openai_models(
     {
         return response;
     }
-    if !state.configured {
+    if !state.is_configured() {
         return protocol_error_response(
             Protocol::Openai,
             503,
@@ -203,7 +216,7 @@ pub async fn gemini_models(
     ) {
         return response;
     }
-    if !state.configured {
+    if !state.is_configured() {
         return protocol_error_response(
             Protocol::Gemini,
             503,
@@ -236,7 +249,7 @@ async fn handle_inbound(
     options: InboundOptions<'_>,
 ) -> Response {
     let protocol = options.protocol;
-    if !state.configured {
+    if !state.is_configured() {
         return protocol_error_response(
             protocol,
             503,
@@ -388,6 +401,10 @@ async fn handle_inbound(
     };
     let started = Instant::now();
     let stream = meta.stream;
+    let _meta_guard = RequestMetaGuard {
+        state: state.clone(),
+        id: request_id.clone(),
+    };
     let client = headers
         .get("x-baton-client")
         .or_else(|| headers.get(header::USER_AGENT))
@@ -409,6 +426,7 @@ async fn handle_inbound(
                 model_hint: &model,
                 responses_api: options.responses_api,
                 session_key: session_key.as_deref(),
+                subscription_manager: Some(state.subscriptions.clone()),
             },
         )
         .await;
@@ -694,7 +712,24 @@ async fn handle_success(
     {
         match serde_json::from_slice::<Value>(&bytes) {
             Ok(mut value) => {
-                usage = protocol::extract_usage(inbound_protocol, &value).unwrap_or_default();
+                usage = if responses_api {
+                    value
+                        .get("usage")
+                        .and_then(Value::as_object)
+                        .map(|entry| TokenUsage {
+                            input_tokens: entry
+                                .get("input_tokens")
+                                .and_then(Value::as_u64)
+                                .unwrap_or_default(),
+                            output_tokens: entry
+                                .get("output_tokens")
+                                .and_then(Value::as_u64)
+                                .unwrap_or_default(),
+                        })
+                        .unwrap_or_default()
+                } else {
+                    protocol::extract_usage(inbound_protocol, &value).unwrap_or_default()
+                };
                 if let Some(masker) = masker.as_ref() {
                     masker.unmask_json(&mut value);
                     let serialized = serde_json::to_vec(&value).unwrap_or_else(|_| bytes.to_vec());

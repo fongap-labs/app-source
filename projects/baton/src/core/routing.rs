@@ -126,6 +126,17 @@ impl RuntimeRouter {
             .affinity
             .lock()
             .unwrap_or_else(|error| error.into_inner());
+        let now = Instant::now();
+        guard.retain(|_, entry| entry.expires_at > now);
+        if guard.len() >= 4096 && !guard.contains_key(session_key) {
+            if let Some(oldest) = guard
+                .iter()
+                .min_by_key(|(_, entry)| entry.expires_at)
+                .map(|(key, _)| key.clone())
+            {
+                guard.remove(&oldest);
+            }
+        }
         guard.insert(
             session_key.to_string(),
             AffinityEntry {

@@ -38,7 +38,7 @@ pub struct RuntimeState {
 pub struct AppState {
     pub runtime: std::sync::RwLock<Arc<RuntimeState>>,
     pub config_path: Option<PathBuf>,
-    pub configured: bool,
+    pub configured: AtomicBool,
     pub router: Arc<RuntimeRouter>,
     pub subscriptions: Arc<SubscriptionManager>,
     pub ledger: Arc<Mutex<Ledger>>,
@@ -226,10 +226,17 @@ impl AppState {
             return Err("gateway key is required for a non-loopback listener".to_string());
         }
         if gateway_keys.is_empty() {
-            let key = random_hex(32);
             let key_path = data_dir.join("gateway.key");
-            atomic_write(&key_path, key.as_bytes(), true)
-                .map_err(|error| format!("unable to persist gateway key: {error}"))?;
+            let existing = std::fs::read_to_string(&key_path).ok().map(|value| value.trim().to_string());
+            let key = match existing {
+                Some(value) if validate_secret(&value, "gateway key").is_ok() => value,
+                _ => {
+                    let generated = random_hex(32);
+                    atomic_write(&key_path, generated.as_bytes(), true)
+                        .map_err(|error| format!("unable to persist gateway key: {error}"))?;
+                    generated
+                }
+            };
             gateway_keys.push(key);
         }
         for key in &gateway_keys {
@@ -250,7 +257,7 @@ impl AppState {
         Ok(Arc::new(Self {
             runtime: std::sync::RwLock::new(runtime),
             config_path,
-            configured,
+            configured: AtomicBool::new(configured),
             router: Arc::new(RuntimeRouter::new()),
             subscriptions: SubscriptionManager::new(),
             ledger: Arc::new(Mutex::new(ledger)),
@@ -384,6 +391,12 @@ impl AppState {
             .config_guard
             .lock()
             .unwrap_or_else(|error| error.into_inner())
+    }
+}
+
+impl AppState {
+    pub fn is_configured(&self) -> bool {
+        self.configured.load(Ordering::Acquire)
     }
 }
 

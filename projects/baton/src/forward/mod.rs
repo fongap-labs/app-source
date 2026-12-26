@@ -15,6 +15,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 pub type ByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, reqwest::Error>> + Send>>;
@@ -32,6 +33,7 @@ pub struct ForwardInput<'a> {
     pub model_hint: &'a str,
     pub responses_api: bool,
     pub session_key: Option<&'a str>,
+    pub subscription_manager: Option<Arc<crate::core::subscription::SubscriptionManager>>,
 }
 
 pub struct ForwardSuccess {
@@ -142,6 +144,7 @@ impl UpstreamTransport {
         let mut attempts = Vec::new();
         let mut sends = 0usize;
         let mut stop_retrying = false;
+        let mut refreshed_upstreams = std::collections::HashSet::new();
         let mut protocol_error: Option<ProtocolError> = None;
         let mut canonical_cache: Option<Result<CanonicalRequest, ProtocolError>> = None;
 
@@ -281,9 +284,9 @@ impl UpstreamTransport {
                 sends += 1;
                 sent_this_round = true;
                 router.record_attempt(&candidate.upstream.id);
-                let request = self.client.post(&url).headers(headers).body(body_bytes);
+                let request = self.client.post(&url).headers(headers).body(body_bytes.clone());
                 let send_result = tokio::time::timeout(timeout, request.send()).await;
-                let response = match send_result {
+                let mut response = match send_result {
                     Err(_) => {
                         attempts.push(AttemptRecord {
                             provider: candidate.upstream.id.clone(),
@@ -324,7 +327,47 @@ impl UpstreamTransport {
                     }
                     Ok(Ok(response)) => response,
                 };
-                let status = response.status().as_u16();
+                let mut status = response.status().as_u16();
+                let membership_account = config
+                    .subscriptions
+                    .iter()
+                    .find(|account| account.enabled && account.upstream_id == candidate.upstream.id)
+                    .map(|account| account.id.clone());
+                if status == 401
+                    && membership_account.is_some()
+                    && !refreshed_upstreams.contains(&candidate.upstream.id)
+                {
+                    if let (Some(manager), Some(account_id)) =
+                        (&input.subscription_manager, membership_account)
+                    {
+                        refreshed_upstreams.insert(candidate.upstream.id.clone());
+                        if manager
+                            .refresh(&account_id, &config.data_dir(), &self.client)
+                            .await
+                            .is_ok()
+                        {
+                            if let Ok(refreshed_headers) = build_request_headers(
+                                config,
+                                &candidate.upstream,
+                                &account.auth,
+                                &account.id,
+                                input.stream,
+                            ) {
+                                if let Ok(retry) = tokio::time::timeout(
+                                    timeout,
+                                    self.client.post(&url).headers(refreshed_headers).body(body_bytes.clone()).send(),
+                                )
+                                .await
+                                {
+                                    if let Ok(retry_response) = retry {
+                                        status = retry_response.status().as_u16();
+                                        response = retry_response;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 let content_type = response
                     .headers()
                     .get(reqwest::header::CONTENT_TYPE)

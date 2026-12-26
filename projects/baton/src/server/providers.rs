@@ -12,7 +12,6 @@ use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tracing::warn;
@@ -118,6 +117,7 @@ fn parse_string_list(value: Option<&Value>) -> Vec<String> {
 fn build_upstream(
     value: &Value,
     existing: Option<&UpstreamConfig>,
+    persist_secret: bool,
     request_id: &str,
 ) -> Result<UpstreamConfig, Response> {
     let id = value
@@ -197,7 +197,7 @@ fn build_upstream(
         .map(ToString::to_string)
         .or_else(|| existing.and_then(|item| item.display_name.clone()));
 
-    let auth = resolve_auth(value, existing, &id, request_id)?;
+    let auth = resolve_auth(value, existing, &id, persist_secret, request_id)?;
     Ok(UpstreamConfig {
         id,
         display_name,
@@ -209,13 +209,13 @@ fn build_upstream(
         weight,
         enabled,
         health: HealthStatus::Healthy,
-        quota: None,
+        quota: existing.and_then(|item| item.quota),
         timeout_ms,
-        rate_limit_rps: None,
+        rate_limit_rps: existing.and_then(|item| item.rate_limit_rps),
         auth,
-        headers: BTreeMap::new(),
-        accounts: Vec::new(),
-        legacy_headers: BTreeMap::new(),
+        headers: existing.map(|item| item.headers.clone()).unwrap_or_default(),
+        accounts: existing.map(|item| item.accounts.clone()).unwrap_or_default(),
+        legacy_headers: existing.map(|item| item.legacy_headers.clone()).unwrap_or_default(),
     })
 }
 
@@ -223,6 +223,7 @@ fn resolve_auth(
     value: &Value,
     existing: Option<&UpstreamConfig>,
     id: &str,
+    persist_secret: bool,
     request_id: &str,
 ) -> Result<AuthConfig, Response> {
     let api_key = value
@@ -231,6 +232,9 @@ fn resolve_auth(
         .map(str::trim)
         .filter(|entry| !entry.is_empty());
     if let Some(secret) = api_key {
+        if !persist_secret {
+            return Ok(AuthConfig::default());
+        }
         let account = format!("upstream:{id}");
         if let Err(error) = set_keyring_secret(KEYRING_SERVICE, &account, secret) {
             return Err(error_response(
@@ -307,7 +311,7 @@ pub async fn provider_create(
         Ok(value) => value,
         Err(response) => return response,
     };
-    let upstream = match build_upstream(&value, None, &request_id.0) {
+    let upstream = match build_upstream(&value, None, true, &request_id.0) {
         Ok(upstream) => upstream,
         Err(response) => return response,
     };
@@ -334,7 +338,7 @@ pub async fn provider_update(
     let Some(index) = config.upstreams.iter().position(|item| item.id == id) else {
         return simple_error(StatusCode::NOT_FOUND, "PROVIDER_NOT_FOUND", &request_id.0);
     };
-    let upstream = match build_upstream(&value, Some(&config.upstreams[index]), &request_id.0) {
+    let upstream = match build_upstream(&value, Some(&config.upstreams[index]), true, &request_id.0) {
         Ok(upstream) => upstream,
         Err(response) => return response,
     };
@@ -430,7 +434,7 @@ pub async fn provider_test(
         Ok(value) => value,
         Err(response) => return response,
     };
-    let upstream = match build_upstream(&value, None, &request_id.0) {
+    let upstream = match build_upstream(&value, None, false, &request_id.0) {
         Ok(upstream) => upstream,
         Err(response) => return response,
     };
@@ -495,7 +499,8 @@ fn commit_or_error(
         .get("if-match")
         .and_then(|entry| entry.to_str().ok())
         .and_then(|entry| entry.trim().trim_matches('"').parse::<u64>().ok())
-        .or_else(|| value.get("baseRevision").and_then(Value::as_u64));
+        .or_else(|| value.get("baseRevision").and_then(Value::as_u64))
+        .or_else(|| headers.get("x-baton-base-revision").and_then(|entry| entry.to_str().ok()).and_then(|entry| entry.parse::<u64>().ok()));
     match commit_config(state, config, base_revision, request_id) {
         Ok(payload) => axum::Json(payload).into_response(),
         Err((status, payload)) => (status, axum::Json(payload)).into_response(),
@@ -515,7 +520,13 @@ fn delete_credential(auth: &AuthConfig) {
 
 fn redact(secret: Option<&str>, message: &str) -> String {
     match secret {
-        Some(secret) if !secret.is_empty() => message.replace(secret, "[REDACTED]"),
+        Some(secret) if !secret.is_empty() => {
+            let encoded: String =
+                url::form_urlencoded::byte_serialize(secret.as_bytes()).collect();
+            message
+                .replace(secret, "[REDACTED]")
+                .replace(&encoded, "[REDACTED]")
+        }
         _ => message.to_string(),
     }
 }
@@ -548,16 +559,23 @@ pub(crate) async fn test_upstream(
     let confirm_cost = value.get("confirmCost").and_then(Value::as_bool).unwrap_or(false);
     let started = Instant::now();
     let base = upstream.base_url.as_deref().unwrap_or("").trim_end_matches('/');
-    let secret = match resolve_auth_secret(&upstream.auth) {
-        Ok(secret) => secret,
-        Err(error) => {
-            return error_response(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "CREDENTIAL_UNAVAILABLE",
-                json!({"code": "CREDENTIAL_UNAVAILABLE", "message": error}),
-                "",
-            );
-        }
+    let secret = value
+        .get("apiKey")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .map(ToString::to_string)
+        .or_else(|| resolve_auth_secret(&upstream.auth).ok().flatten());
+    let inline_key = value.get("apiKey").is_some();
+    let secret = if secret.is_none() && crate::config::auth_has_secret(&upstream.auth) && !inline_key {
+        return error_response(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "CREDENTIAL_UNAVAILABLE",
+            json!({"code": "CREDENTIAL_UNAVAILABLE", "message": "configured credential is unavailable"}),
+            "",
+        );
+    } else {
+        secret.filter(|value| !value.is_empty())
     };
     let runtime = state.runtime();
     let client = runtime.transport.client();

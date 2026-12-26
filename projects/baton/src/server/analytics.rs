@@ -193,33 +193,49 @@ pub async fn diagnostics_handler(
         .filter(|upstream| upstream.enabled && !auth_has_secret(&upstream.auth) && upstream.accounts.is_empty())
         .map(|upstream| upstream.id.clone())
         .collect::<Vec<_>>();
-    let mut reachable = 0usize;
-    let mut unreachable = Vec::<Value>::new();
-    let mut checked = 0usize;
-    for upstream in runtime
+    let targets = runtime
         .config
         .upstreams
         .iter()
         .filter(|item| item.enabled && item.base_url.is_some())
         .take(8)
-    {
-        checked += 1;
-        let result = test_upstream(&state, upstream, &json!({})).await;
-        let (parts, body) = result.into_parts();
-        let bytes = axum::body::to_bytes(body, state.max_request_bytes())
-            .await
-            .unwrap_or_default();
-        let value: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({}));
-        if parts.status.is_success() && value["status"] == "ok" {
-            reachable += 1;
-        } else {
-            unreachable.push(json!({
-                "provider": upstream.id,
-                "code": value["code"],
-                "message": value["message"],
-            }));
+        .cloned()
+        .collect::<Vec<_>>();
+    let checked = targets.len();
+    let probe_state = state.clone();
+    let probes = targets.into_iter().map(|upstream| {
+        let probe_state = probe_state.clone();
+        async move {
+            let result = tokio::time::timeout(
+                std::time::Duration::from_secs(4),
+                test_upstream(&probe_state, &upstream, &json!({})),
+            )
+            .await;
+            let value = match result {
+                Ok(response) => {
+                    let (_, body) = response.into_parts();
+                    let bytes = axum::body::to_bytes(body, probe_state.max_request_bytes())
+                        .await
+                        .unwrap_or_default();
+                    serde_json::from_slice::<Value>(&bytes).unwrap_or_else(|_| json!({}))
+                }
+                Err(_) => json!({"code": "TIMEOUT", "message": "diagnostics probe timed out"}),
+            };
+            (upstream.id, value)
         }
-    }
+    });
+    let results = futures_util::future::join_all(probes).await;
+    let reachable = results
+        .iter()
+        .filter(|(_, value)| value["status"] == "ok")
+        .count();
+    let unreachable = results
+        .into_iter()
+        .filter(|(_, value)| value["status"] != "ok")
+        .map(|(provider, value)| {
+            json!({"provider": provider, "code": value["code"], "message": value["message"]})
+        })
+        .collect::<Vec<_>>();
     let models = runtime
         .config
         .all_models()

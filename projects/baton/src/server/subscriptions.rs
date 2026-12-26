@@ -8,6 +8,7 @@ use crate::core::subscription::{
     SubscriptionOperation, upstream_id,
 };
 use crate::server::admin::{commit_config, parse_admin_json};
+use crate::server::providers::saved_config;
 use crate::server::errors::simple_error;
 use axum::body::Body;
 use axum::extract::{Extension, Path, Query, State};
@@ -88,11 +89,30 @@ pub async fn login_start(
     let (shutdown, mut shutdown_rx) = watch::channel(false);
     let context = CallbackContext {
         state: state.clone(),
-        shutdown,
+        shutdown: shutdown.clone(),
     };
     let app = axum::Router::new()
         .route("/auth/callback", axum::routing::get(callback_handler))
         .with_state(context);
+    let shutdown_watchdog = shutdown.clone();
+    let state_watchdog = state.clone();
+    let login_id_watchdog = start.login_id.clone();
+    tokio::spawn(async move {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
+        loop {
+            if tokio::time::Instant::now() >= deadline {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            if !matches!(
+                state_watchdog.subscriptions.login_status(&login_id_watchdog),
+                Ok(LoginStatus::Pending)
+            ) {
+                break;
+            }
+        }
+        let _ = shutdown_watchdog.send(true);
+    });
     tokio::spawn(async move {
         let _ = axum::serve(listener, app)
             .with_graceful_shutdown(async move {
@@ -132,6 +152,8 @@ async fn callback_handler(
         LoginStatus::Failed { code, message } => ("Baton 登录失败", format!("{code}: {message}")),
         LoginStatus::Pending => ("Baton 授权处理中", "请稍候。".to_string()),
     };
+    let title = escape_html(title);
+    let body = escape_html(&body);
     let html = format!(
         "<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\"><title>{title}</title><body style=\"font-family:system-ui;padding:2rem\"><h1>{title}</h1><p>{body}</p></body></html>"
     );
@@ -151,11 +173,30 @@ async fn register_subscription(state: &Arc<AppState>, account_id: &str, email: O
     };
     let up_id = upstream_id(account_id);
     let endpoints = SubscriptionEndpoints::default();
-    let models = state
+    let models = match state
         .subscriptions
         .list_models(account_id, &state.data_dir, runtime.transport.client())
         .await
-        .unwrap_or_else(|_| vec!["*".to_string()]);
+    {
+        Ok(models) if !models.is_empty() => models,
+        _ => {
+            let mut config = saved_config(&state);
+            let account = SubscriptionAccountConfig {
+                id: account_id.to_string(),
+                provider: SIWC_PROVIDER.to_string(),
+                email: email.map(ToString::to_string),
+                upstream_id: upstream_id(account_id),
+                enabled: false,
+            };
+            if let Some(existing) = config.subscriptions.iter_mut().find(|item| item.id == account_id) {
+                *existing = account;
+            } else {
+                config.subscriptions.push(account);
+            }
+            let _ = commit_config(state, config, None, "");
+            return;
+        }
+    };
     let auth = match resolve_keyring_secret("baton", &format!("upstream:{up_id}")) {
         Ok(_) => AuthConfig {
             keyring_service: Some("baton".to_string()),
@@ -296,6 +337,10 @@ pub async fn subscription_action(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
+    let saved = saved_config(&state);
+    if !saved.subscriptions.iter().any(|account| account.id == id) {
+        return simple_error(StatusCode::NOT_FOUND, "SUBSCRIPTION_NOT_FOUND", &request_id.0);
+    }
     let value = match parse_admin_json(&headers, body, state.max_request_bytes(), &request_id.0).await {
         Ok(value) => value,
         Err(response) => return response,
@@ -347,6 +392,15 @@ pub async fn subscription_action(
         Ok(payload) => axum::Json(payload).into_response(),
         Err(error) => subscription_error(error, &request_id.0),
     }
+}
+
+fn escape_html(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }
 
 fn remove_subscription(state: &Arc<AppState>, id: &str) {

@@ -956,5 +956,38 @@
     }
   ],
   "final_status": "PARTIAL",
-  "final_evidence": "node scripts/ci.mjs passed; Desktop build + acceptance passed; live ChatGPT credentials, Docker engine and installed Agent clients unavailable"
+  "final_evidence": "node scripts/ci.mjs passed; Desktop build + acceptance passed; live ChatGPT credentials, Docker engine and installed Agent clients unavailable",
+  "review_fixes": {
+    "source": "read-only review subagent",
+    "high": [
+      "configured now AtomicBool updated by commit_config_apply; fresh install becomes configured after UI save",
+      "gateway.key reused across restarts instead of regenerating; wired agents stay authorized",
+      "gateway refreshes expired membership token on 401 and retries once",
+      "desktop_ui keeps WebView alive in event loop",
+      "tray.rs uses tao::event_loop::EventLoopProxy for Linux desktop-ui builds",
+      "subscription action validates account id against config and safe slug before file paths"
+    ],
+    "medium": [
+      "provider update preserves headers/accounts/quota/rate_limit_rps",
+      "draft connection test uses inline key without writing keyring",
+      "login callback watchdog releases port on cancel/timeout",
+      "non-stream Responses usage recorded in ledger",
+      "TOML wiring edits only top-level keys; restore deletes newly created file",
+      "callback HTML escaped",
+      "model discovery failure does not register wildcard membership upstream",
+      "diagnostics probes run concurrently with 4s timeout",
+      "session affinity map bounded to 4096 entries with expiry cleanup"
+    ],
+    "low": [
+      "redact also masks URL-encoded credentials",
+      "wiring verify restricted to configured gateway URL/key",
+      "RequestMetaGuard prevents request_meta leak on early returns",
+      "write endpoints honor If-Match/baseRevision when supplied"
+    ],
+    "verification": [
+      "cargo test --locked --test review_fixes (4 passed)",
+      "node scripts/ci.mjs passed",
+      "Desktop build + accept-desktop passed"
+    ]
+  }
 }

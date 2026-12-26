@@ -22,6 +22,6 @@ pub fn icon() -> Option<(&'static [u8], &'static str)> {
 pub fn state_summary(state: &AppState) -> serde_json::Value {
     serde_json::json!({
         "asset_count": ASSETS.len(),
-        "configured": state.configured,
+        "configured": state.is_configured(),
     })
 }
