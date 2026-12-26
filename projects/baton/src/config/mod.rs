@@ -267,6 +267,15 @@ fn default_pool_idle_per_host() -> usize {
     8
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutingMode {
+    #[default]
+    PreferMembership,
+    PreferApi,
+    Manual,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct RoutingConfig {
@@ -280,6 +289,20 @@ pub struct RoutingConfig {
     pub default_timeout_ms: u64,
     #[serde(default)]
     pub require_entitlements: bool,
+    #[serde(default)]
+    pub mode: RoutingMode,
+    #[serde(default)]
+    pub allow_paid_fallback: bool,
+    #[serde(default = "default_true")]
+    pub session_affinity: bool,
+    #[serde(default = "default_session_affinity_ttl_ms")]
+    pub session_affinity_ttl_ms: u64,
+    #[serde(default)]
+    pub manual_upstream_id: Option<String>,
+}
+
+fn default_session_affinity_ttl_ms() -> u64 {
+    3_600_000
 }
 
 impl Default for RoutingConfig {
@@ -290,6 +313,11 @@ impl Default for RoutingConfig {
             failure_threshold: default_failure_threshold(),
             default_timeout_ms: default_upstream_timeout_ms(),
             require_entitlements: false,
+            mode: RoutingMode::default(),
+            allow_paid_fallback: false,
+            session_affinity: true,
+            session_affinity_ttl_ms: default_session_affinity_ttl_ms(),
+            manual_upstream_id: None,
         }
     }
 }
@@ -952,6 +980,16 @@ impl Config {
                 "routing.default_timeout_ms",
                 "must be between 1 and 600000",
             ));
+        }
+        if !(60_000..=86_400_000).contains(&self.routing.session_affinity_ttl_ms) {
+            return Err(ConfigError::new(
+                "CONFIG_INVALID_VALUE",
+                "routing.session_affinity_ttl_ms",
+                "must be between 60000 and 86400000",
+            ));
+        }
+        if let Some(id) = &self.routing.manual_upstream_id {
+            validate_non_empty(id, "routing.manual_upstream_id")?;
         }
         if self
             .privacy

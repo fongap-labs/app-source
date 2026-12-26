@@ -432,6 +432,19 @@ const zhCN: Record<string, string> = {
   "wiring.applied": "已应用并备份原配置",
   "wiring.restored": "已恢复原配置",
   "wiring.dockerHint": "Docker 部署无法直接修改宿主机文件，请复制或下载下方配置片段。",
+  "errors.PAID_FALLBACK_NOT_ALLOWED": "已禁止从会员权益自动切换到付费 API。",
+  "routing.policyTitle": "分流策略",
+  "routing.policyDescription": "普通用户选择模式即可；高级参数可按需展开。",
+  "routing.mode": "默认策略",
+  "routing.modePreferMembership": "优先使用会员",
+  "routing.modePreferApi": "优先使用 API",
+  "routing.modeManual": "手动指定",
+  "routing.allowPaidFallback": "允许自动切换到付费 API",
+  "routing.sessionAffinity": "会话亲和（同一会话保持账号）",
+  "routing.affinityTtlMs": "会话亲和时长（毫秒）",
+  "routing.manualUpstream": "指定服务商",
+  "routing.savePolicy": "保存策略",
+  "routing.policySaved": "策略已保存并生效",
 };
 
 const enUS: Record<string, string> = {
@@ -862,6 +875,19 @@ const enUS: Record<string, string> = {
   "wiring.applied": "Applied and original backed up",
   "wiring.restored": "Original config restored",
   "wiring.dockerHint": "Docker cannot edit host files directly; copy or download the snippet below.",
+  "errors.PAID_FALLBACK_NOT_ALLOWED": "Automatic fallback from membership to paid API is disabled.",
+  "routing.policyTitle": "Routing policy",
+  "routing.policyDescription": "Choose a mode; advanced parameters are optional.",
+  "routing.mode": "Default strategy",
+  "routing.modePreferMembership": "Prefer membership",
+  "routing.modePreferApi": "Prefer API",
+  "routing.modeManual": "Manual",
+  "routing.allowPaidFallback": "Allow automatic paid API fallback",
+  "routing.sessionAffinity": "Session affinity (keep account per session)",
+  "routing.affinityTtlMs": "Session affinity TTL (ms)",
+  "routing.manualUpstream": "Selected provider",
+  "routing.savePolicy": "Save policy",
+  "routing.policySaved": "Policy saved and applied",
 };
 
 export const MESSAGES: Record<Locale, Record<string, string>> = {

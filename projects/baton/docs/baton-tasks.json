@@ -58,8 +58,8 @@
     {
       "feature": "Multi-account scheduling",
       "chain": "core/routing.rs -> config/upstreams[].accounts",
-      "status": "PARTIAL",
-      "note": "Rotation/cooldown present; no affinity, no UI"
+      "status": "PASS",
+      "note": "Rotation, failover, mode policy, paid fallback guard and session affinity active"
     },
     {
       "feature": "Provider management",
@@ -88,8 +88,8 @@
     {
       "feature": "Routing management",
       "chain": "views/routing.ts -> /api/route-preview",
-      "status": "PARTIAL",
-      "note": "Preview only; no settings/effective policy"
+      "status": "PASS",
+      "note": "User routing modes and advanced settings save and apply to runtime"
     },
     {
       "feature": "Session masking",
@@ -594,54 +594,86 @@
       "id": "T601",
       "phase": 6,
       "title": "Verify and reuse existing routing core (priority/weight/health/cooldown)",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T003"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/core/routing.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test routing_protocol",
+        "cargo test --locked --test network_security"
+      ],
+      "evidence": [
+        "Existing priority/weight/health/cooldown/account rotation/rate limit verified by existing tests"
+      ],
       "blocker": null
     },
     {
       "id": "T602",
       "phase": 6,
       "title": "User routing modes and advanced settings with paid-switch authorization",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T601",
         "T102"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/config/mod.rs",
+        "projects/baton/src/core/routing.rs",
+        "projects/baton/web/src/views/routing.ts"
+      ],
+      "verification": [
+        "cargo test --locked --test routing_policy",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "Three user modes (prefer_membership/prefer_api/manual), allow_paid_fallback default false, advanced settings form persists and applies through unified config pipeline"
+      ],
       "blocker": null
     },
     {
       "id": "T603",
       "phase": 6,
       "title": "Failover rules for 401/403/429/quota/5xx/timeout/cancel",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T601"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/forward/mod.rs",
+        "projects/baton/src/core/routing.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test routing_policy",
+        "cargo test --locked --test gateway_integration"
+      ],
+      "evidence": [
+        "Finite retry budget, status-classified failover, timeout stops auto-resubmission when execution outcome unknown, streaming keeps single upstream"
+      ],
       "blocker": null
     },
     {
       "id": "T604",
       "phase": 6,
       "title": "Session affinity",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T602",
         "T603"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/core/routing.rs",
+        "projects/baton/src/forward/mod.rs",
+        "projects/baton/src/server/gateway.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test routing_policy"
+      ],
+      "evidence": [
+        "Session key extraction, affinity binding per upstream+account, pinned ordering, cleared on circuit break; test verifies stickiness"
+      ],
       "blocker": null
     },
     {
@@ -773,6 +805,24 @@
       "scope": "Agent wiring & restore",
       "evidence": "tests/wiring.rs apply/restore/external-change guard passes",
       "blocker": "Live Delta/DSH/OpenCode/Codex binaries unavailable"
+    },
+    {
+      "id": "A08",
+      "status": "PASS",
+      "scope": "Multi-account switching",
+      "evidence": "tests/routing_protocol.rs and tests/network_security.rs account rotation/cooldown tests"
+    },
+    {
+      "id": "A09",
+      "status": "PASS",
+      "scope": "Paid API switch authorization",
+      "evidence": "tests/routing_policy.rs blocks paid fallback until allow_paid_fallback=true"
+    },
+    {
+      "id": "A23",
+      "status": "PASS",
+      "scope": "Upstream failure avoids duplicate requests",
+      "evidence": "tests/routing_policy.rs upstream_timeout_does_not_auto_resubmit_to_another_provider"
     }
   ]
 }

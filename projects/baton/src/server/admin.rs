@@ -268,7 +268,11 @@ pub async fn route_preview(
     if model.is_empty() || model.chars().count() > state.runtime().config.limits.max_model_chars {
         return simple_error(StatusCode::BAD_REQUEST, "INVALID_MODEL", &request_id.0);
     }
-    let decision = state.router.route_preview(&state.runtime().config, model);
+    let decision = state.router.route_preview(
+        &state.runtime().config,
+        model,
+        value.get("sessionId").and_then(Value::as_str),
+    );
     axum::Json(decision).into_response()
 }
 

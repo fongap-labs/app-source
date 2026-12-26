@@ -352,7 +352,11 @@ async fn handle_inbound(
             &request_id,
         );
     }
-    if let Err(error) = state.router.ordered_candidates(&state.runtime().config, &model) {
+    let session_key = crate::core::routing::extract_session_key(&body_value);
+    if let Err(error) = state
+        .router
+        .ordered_candidates(&state.runtime().config, &model, session_key.as_deref())
+    {
         return match error {
             RouteError::MissingEntitlement(_) => protocol_error_response(
                 protocol,
@@ -396,6 +400,7 @@ async fn handle_inbound(
                 stream,
                 model_hint: &model,
                 responses_api: options.responses_api,
+                session_key: session_key.as_deref(),
             },
         )
         .await;

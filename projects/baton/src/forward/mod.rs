@@ -31,6 +31,7 @@ pub struct ForwardInput<'a> {
     pub stream: bool,
     pub model_hint: &'a str,
     pub responses_api: bool,
+    pub session_key: Option<&'a str>,
 }
 
 pub struct ForwardSuccess {
@@ -123,7 +124,7 @@ impl UpstreamTransport {
         router: &RuntimeRouter,
         input: ForwardInput<'_>,
     ) -> Result<ForwardSuccess, ForwardError> {
-        let candidates = match router.ordered_candidates(config, input.model_hint) {
+        let candidates = match router.ordered_candidates(config, input.model_hint, input.session_key) {
             Ok(candidates) => candidates,
             Err(crate::core::routing::RouteError::MissingEntitlement(capability)) => {
                 return Err(ForwardError::Internal(format!(
@@ -139,10 +140,14 @@ impl UpstreamTransport {
         let max_attempts = config.routing.max_attempts.max(1);
         let mut attempts = Vec::new();
         let mut sends = 0usize;
+        let mut stop_retrying = false;
         let mut protocol_error: Option<ProtocolError> = None;
         let mut canonical_cache: Option<Result<CanonicalRequest, ProtocolError>> = None;
 
         for _round in 0..max_attempts {
+            if stop_retrying {
+                break;
+            }
             let mut sent_this_round = false;
             for candidate in &candidates {
                 if sends >= max_attempts {
@@ -155,7 +160,17 @@ impl UpstreamTransport {
                     });
                     continue;
                 };
-                let Some(account) = router.select_account(&candidate.upstream) else {
+                let preferred_account = if config.routing.session_affinity {
+                    input
+                        .session_key
+                        .and_then(|key| router.affinity_for(key))
+                        .and_then(|(upstream_id, account_id)| {
+                            (upstream_id == candidate.upstream.id).then_some(account_id)
+                        })
+                } else {
+                    None
+                };
+                let Some(account) = router.select_account_for(&candidate.upstream, preferred_account.as_deref()) else {
                     attempts.push(AttemptRecord {
                         provider: candidate.upstream.id.clone(),
                         outcome: "no-account".to_string(),
@@ -279,7 +294,8 @@ impl UpstreamTransport {
                             config.routing.cooldown_ms,
                             std::time::Instant::now(),
                         );
-                        continue;
+                        stop_retrying = true;
+                        break;
                     }
                     Ok(Err(error)) => {
                         let outcome = if error.is_timeout() {
@@ -299,6 +315,10 @@ impl UpstreamTransport {
                             config.routing.cooldown_ms,
                             std::time::Instant::now(),
                         );
+                        if error.is_timeout() {
+                            stop_retrying = true;
+                            break;
+                        }
                         continue;
                     }
                     Ok(Ok(response)) => response,
@@ -333,6 +353,7 @@ impl UpstreamTransport {
                 if status >= 400 {
                     match tokio::time::timeout(timeout, response.bytes()).await {
                         Ok(Ok(bytes)) if bytes.len() <= self.max_response_bytes => {
+                            router.bind_session_affinity(config, input.session_key, &candidate.upstream.id, &account.id);
                             router.record_success(&candidate.upstream.id);
                             return Ok(ForwardSuccess {
                                 provider: candidate.upstream.id.clone(),
@@ -390,6 +411,7 @@ impl UpstreamTransport {
                         );
                         continue;
                     }
+                    router.bind_session_affinity(config, input.session_key, &candidate.upstream.id, &account.id);
                     router.record_success(&candidate.upstream.id);
                     return Ok(ForwardSuccess {
                         provider: candidate.upstream.id.clone(),
@@ -403,6 +425,7 @@ impl UpstreamTransport {
                 }
                 match tokio::time::timeout(timeout, response.bytes()).await {
                     Ok(Ok(bytes)) if bytes.len() <= self.max_response_bytes => {
+                        router.bind_session_affinity(config, input.session_key, &candidate.upstream.id, &account.id);
                         router.record_success(&candidate.upstream.id);
                         return Ok(ForwardSuccess {
                             provider: candidate.upstream.id.clone(),

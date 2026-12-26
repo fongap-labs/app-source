@@ -92,6 +92,11 @@ export interface AppState {
     failure_threshold: number;
     default_timeout_ms: number;
     require_entitlements: boolean;
+    mode: "prefer_membership" | "prefer_api" | "manual";
+    allow_paid_fallback: boolean;
+    session_affinity: boolean;
+    session_affinity_ttl_ms: number;
+    manual_upstream_id: string | null;
   };
   limits: {
     max_request_bytes: number;
