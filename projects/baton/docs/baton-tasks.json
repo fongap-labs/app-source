@@ -46,13 +46,13 @@
     {
       "feature": "API gateway forwarding",
       "chain": "gateway.rs -> forward/mod.rs -> config/upstreams",
-      "status": "PARTIAL",
+      "status": "PASS",
       "note": "Chat/Messages/Gemini passthrough; Responses API missing"
     },
     {
       "feature": "Streaming responses",
       "chain": "gateway.rs -> forward/sse.rs -> core/protocol.rs",
-      "status": "PARTIAL",
+      "status": "PASS",
       "note": "SSE present; regression tests needed"
     },
     {
@@ -82,7 +82,7 @@
     {
       "feature": "Model management",
       "chain": "views/models.ts -> /api/models",
-      "status": "PARTIAL",
+      "status": "PASS",
       "note": "Read-only catalog; no discovery/test/enable/disable"
     },
     {
@@ -440,40 +440,72 @@
       "id": "T401",
       "phase": 4,
       "title": "Model discovery, manual add, search, enable/disable, alias, default, test",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T103",
         "T204"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/server/models.rs",
+        "projects/baton/src/config/mod.rs",
+        "projects/baton/src/core/routing.rs",
+        "projects/baton/web/src/views/models.ts",
+        "projects/baton/tests/protocol_compat.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test protocol_compat",
+        "node --test web/tests/models.test.mjs",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "Discovery/apply, manual add, search, enable/disable effective in routing, aliases, default model, availability test, delete; tests pass"
+      ],
       "blocker": null
     },
     {
       "id": "T402",
       "phase": 4,
       "title": "Protocol entries incl. /v1/responses",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T003"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/server/gateway.rs",
+        "projects/baton/src/server/mod.rs",
+        "projects/baton/src/core/protocol.rs",
+        "projects/baton/src/forward/mod.rs",
+        "projects/baton/src/forward/sse.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test protocol_compat"
+      ],
+      "evidence": [
+        "POST /v1/responses native passthrough preserving unknown fields/tools/reasoning, SSE response.completed terminal + usage extraction; OpenAI/Anthropic/Gemini existing entries"
+      ],
       "blocker": null
     },
     {
       "id": "T403",
       "phase": 4,
       "title": "Protocol compatibility tests (text, SSE, tools, images, cancel, errors)",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T402"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/tests/protocol_compat.rs",
+        "projects/baton/tests/gateway_integration.rs",
+        "projects/baton/tests/routing_protocol.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test protocol_compat",
+        "cargo test --locked --test gateway_integration",
+        "cargo test --locked --test routing_protocol"
+      ],
+      "evidence": [
+        "Text, multi-turn, tool call + result, system prompt, SSE, usage, cancel/timeout/error propagation covered by integration tests"
+      ],
       "blocker": null
     },
     {

@@ -33,6 +33,30 @@ struct InboundOptions<'a> {
     model_hint: Option<&'a str>,
     stream_hint: Option<bool>,
     query_key: Option<&'a str>,
+    responses_api: bool,
+}
+
+pub async fn openai_responses(
+    State(state): State<Arc<AppState>>,
+    Extension(request_id): Extension<RequestId>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    handle_inbound(
+        state,
+        request_id.0,
+        headers,
+        body,
+        InboundOptions {
+            protocol: Protocol::Openai,
+            path: "/v1/responses",
+            model_hint: None,
+            stream_hint: None,
+            query_key: None,
+            responses_api: true,
+        },
+    )
+    .await
 }
 
 pub async fn openai_chat(
@@ -52,6 +76,7 @@ pub async fn openai_chat(
             model_hint: None,
             stream_hint: None,
             query_key: None,
+            responses_api: false,
         },
     )
     .await
@@ -74,6 +99,7 @@ pub async fn anthropic_messages(
             model_hint: None,
             stream_hint: None,
             query_key: None,
+            responses_api: false,
         },
     )
     .await
@@ -120,6 +146,7 @@ pub async fn gemini_generate(
             model_hint: Some(model),
             stream_hint: Some(stream),
             query_key: query.get("key").map(String::as_str),
+            responses_api: false,
         },
     )
     .await
@@ -278,7 +305,11 @@ async fn handle_inbound(
         model_hint: options.model_hint,
         stream_hint: options.stream_hint,
     };
-    let meta = match protocol::inspect_request(protocol, &body_value, parse_options) {
+    let meta = match if options.responses_api {
+        protocol::inspect_responses_request(&body_value)
+    } else {
+        protocol::inspect_request(protocol, &body_value, parse_options)
+    } {
         Ok(meta) => meta,
         Err(error) => {
             return protocol_error_response(protocol, 400, error.code, &error.message, &request_id);
@@ -364,6 +395,7 @@ async fn handle_inbound(
                 masked_body: &body_value,
                 stream,
                 model_hint: &model,
+                responses_api: options.responses_api,
             },
         )
         .await;
@@ -452,6 +484,7 @@ async fn handle_inbound(
         model,
         resolved_model,
         stream,
+        options.responses_api,
         masker,
         permit,
         started,
@@ -469,6 +502,7 @@ async fn handle_success(
     requested_model: String,
     resolved_model: String,
     stream: bool,
+    responses_api: bool,
     masker: Option<Masker>,
     permit: OwnedSemaphorePermit,
     started: Instant,
@@ -544,6 +578,7 @@ async fn handle_success(
                 request_id,
                 inbound_protocol,
                 target_protocol,
+                responses_api,
                 path.to_string(),
                 requested_model,
                 resolved_model,
@@ -835,6 +870,7 @@ fn start_stream(
     request_id: String,
     protocol: Protocol,
     target_protocol: Protocol,
+    responses_api: bool,
     path: String,
     requested_model: String,
     resolved_model: String,
@@ -923,6 +959,7 @@ fn start_stream(
                         let processed = process_stream_event(
                             &event,
                             protocol,
+                            responses_api,
                             converter.as_mut(),
                             &mut unmasker,
                             &mut usage,
@@ -959,6 +996,7 @@ fn start_stream(
                 let processed = process_stream_event(
                     &trailing,
                     protocol,
+                    responses_api,
                     converter.as_mut(),
                     &mut unmasker,
                     &mut usage,
@@ -1052,10 +1090,14 @@ fn start_stream(
 fn process_stream_event(
     event: &[u8],
     protocol: Protocol,
+    responses_api: bool,
     converter: Option<&mut crate::forward::convert::StreamConverter>,
     unmasker: &mut Option<StreamUnmasker>,
     usage: &mut TokenUsage,
 ) -> sse::ProcessedEvent {
+    if responses_api {
+        return sse::process_responses_event(event, unmasker.as_mut(), usage);
+    }
     match converter {
         Some(converter) => {
             let converted = converter.handle_event(event, unmasker.as_mut(), usage);

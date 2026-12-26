@@ -137,6 +137,8 @@ pub struct Config {
     #[serde(default)]
     pub model_aliases: BTreeMap<String, String>,
     #[serde(default)]
+    pub default_model: Option<String>,
+    #[serde(default)]
     pub upstreams: Vec<UpstreamConfig>,
     #[serde(default)]
     pub subscriptions: Vec<SubscriptionAccountConfig>,
@@ -156,6 +158,7 @@ impl Default for Config {
             storage: StorageConfig::default(),
             models: Vec::new(),
             model_aliases: BTreeMap::new(),
+            default_model: None,
             upstreams: Vec::new(),
             subscriptions: Vec::new(),
             entitlements: None,
@@ -420,6 +423,8 @@ pub struct ModelConfig {
     pub display_name: Option<String>,
     #[serde(default)]
     pub capabilities: Vec<String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -1043,6 +1048,25 @@ impl Config {
             }
         }
 
+        if let Some(default) = &self.default_model {
+            validate_non_empty(default, "default_model")?;
+        }
+        let mut model_ids = std::collections::BTreeSet::new();
+        for (index, model) in self.models.iter().enumerate() {
+            let path = format!("models[{index}]");
+            validate_non_empty(&model.id, &format!("{path}.id"))?;
+            if !model_ids.insert(model.id.clone()) {
+                return Err(ConfigError::new(
+                    "CONFIG_DUPLICATE_MODEL",
+                    format!("{path}.id"),
+                    "duplicate model id",
+                ));
+            }
+            for alias in &model.aliases {
+                validate_non_empty(alias, &format!("{path}.aliases"))?;
+            }
+        }
+
         let mut upstream_ids = std::collections::BTreeSet::new();
         for (index, upstream) in self.upstreams.iter().enumerate() {
             let path = format!("upstreams[{index}]");
@@ -1166,6 +1190,9 @@ impl Config {
     pub fn effective_aliases(&self) -> BTreeMap<String, String> {
         let mut aliases = self.model_aliases.clone();
         for model in &self.models {
+            if !model.enabled {
+                continue;
+            }
             for alias in &model.aliases {
                 aliases
                     .entry(alias.clone())
@@ -1175,7 +1202,18 @@ impl Config {
         aliases
     }
 
+    pub fn is_model_disabled(&self, model: &str) -> bool {
+        self.models
+            .iter()
+            .any(|entry| entry.id == model && !entry.enabled)
+    }
+
     pub fn resolve_model<'a>(&'a self, requested: &'a str) -> String {
+        if requested == "default" {
+            if let Some(default) = &self.default_model {
+                return default.clone();
+            }
+        }
         let aliases = self.effective_aliases();
         match aliases.get(requested) {
             Some(target) => {
@@ -1195,6 +1233,9 @@ impl Config {
     pub fn all_models(&self) -> Vec<String> {
         let mut models = std::collections::BTreeSet::new();
         for model in &self.models {
+            if !model.enabled {
+                continue;
+            }
             models.insert(model.id.clone());
             for alias in &model.aliases {
                 models.insert(alias.clone());
@@ -1203,6 +1244,10 @@ impl Config {
         for (alias, target) in &self.model_aliases {
             models.insert(alias.clone());
             models.insert(target.clone());
+        }
+        if let Some(default) = &self.default_model {
+            models.insert("default".to_string());
+            models.insert(default.clone());
         }
         for upstream in &self.upstreams {
             for model in &upstream.models {

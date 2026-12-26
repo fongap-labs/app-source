@@ -30,6 +30,7 @@ pub struct ForwardInput<'a> {
     pub masked_body: &'a Value,
     pub stream: bool,
     pub model_hint: &'a str,
+    pub responses_api: bool,
 }
 
 pub struct ForwardSuccess {
@@ -170,7 +171,23 @@ impl UpstreamTransport {
                 }
                 let outbound_model = candidate.outbound_model();
                 let target_protocol = candidate.upstream.protocol;
-                let (payload, target_path) = if target_protocol == input.inbound_protocol {
+                let (payload, target_path) = if input.responses_api {
+                    if target_protocol != Protocol::Openai {
+                        protocol_error = Some(protocol::ProtocolError::invalid(
+                            "Responses API requires an OpenAI-compatible upstream",
+                        ));
+                        attempts.push(AttemptRecord {
+                            provider: candidate.upstream.id.clone(),
+                            outcome: "unsupported-request".to_string(),
+                        });
+                        continue;
+                    }
+                    let mut body = input.masked_body.clone();
+                    if let Some(object) = body.as_object_mut() {
+                        object.insert("model".to_string(), Value::String(outbound_model.clone()));
+                    }
+                    (body, "/responses".to_string())
+                } else if target_protocol == input.inbound_protocol {
                     let mut body = input.masked_body.clone();
                     if target_protocol != Protocol::Gemini {
                         if let Some(object) = body.as_object_mut() {

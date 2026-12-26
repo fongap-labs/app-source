@@ -24,6 +24,15 @@ export interface ModelInfo {
   capabilities: string[];
   upstreams: string[];
   target?: string;
+  enabled?: boolean;
+  isDefault?: boolean;
+  sourceUpstreams?: string[];
+}
+
+export interface ModelsResponse {
+  models: ModelInfo[];
+  aliases: Record<string, string>;
+  defaultModel: string | null;
 }
 
 export interface UsageTotals {

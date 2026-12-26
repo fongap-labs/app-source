@@ -772,7 +772,7 @@ pub(crate) fn commit_config(
     }))
 }
 
-fn model_catalog(config: &Config) -> Vec<Value> {
+pub(crate) fn model_catalog(config: &Config) -> Vec<Value> {
     let mut models: BTreeMap<String, Value> = BTreeMap::new();
     for upstream in &config.upstreams {
         for model in &upstream.models {

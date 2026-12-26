@@ -71,7 +71,7 @@ fn key_reference(auth: &AuthConfig) -> Option<&'static str> {
     }
 }
 
-fn saved_config(state: &AppState) -> Config {
+pub(crate) fn saved_config(state: &AppState) -> Config {
     match &state.config_path {
         Some(path) if path.exists() => Config::load_from_path(path).unwrap_or_else(|_| state.runtime().config.clone()),
         _ => state.runtime().config.clone(),
@@ -539,7 +539,11 @@ fn classify_status(status: u16, models: &[String]) -> (&'static str, &'static st
     }
 }
 
-async fn test_upstream(state: &Arc<AppState>, upstream: &UpstreamConfig, value: &Value) -> Response {
+pub(crate) async fn test_upstream(
+    state: &Arc<AppState>,
+    upstream: &UpstreamConfig,
+    value: &Value,
+) -> Response {
     let probe = value.get("probe").and_then(Value::as_bool).unwrap_or(false);
     let confirm_cost = value.get("confirmCost").and_then(Value::as_bool).unwrap_or(false);
     let started = Instant::now();

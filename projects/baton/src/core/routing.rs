@@ -184,6 +184,17 @@ impl RuntimeRouter {
 
     pub fn route_preview(&self, config: &Config, model: &str) -> RouteDecision {
         let resolved = config.resolve_model(model);
+        if config.is_model_disabled(&resolved) {
+            return RouteDecision {
+                decision: "deny".to_string(),
+                model: resolved,
+                primary: None,
+                fallbacks: Vec::new(),
+                candidates: Vec::new(),
+                reason: Some("model-disabled".to_string()),
+                error_code: Some("MODEL_DISABLED".to_string()),
+            };
+        }
         if !Self::has_capability(config, "smart-routing") {
             return RouteDecision {
                 decision: "deny".to_string(),
@@ -257,6 +268,9 @@ impl RuntimeRouter {
             return Err(RouteError::MissingEntitlement("smart-routing"));
         }
         let resolved = config.resolve_model(model);
+        if config.is_model_disabled(&resolved) {
+            return Err(RouteError::NoAvailableProvider);
+        }
         let now = Instant::now();
         let states = self
             .states

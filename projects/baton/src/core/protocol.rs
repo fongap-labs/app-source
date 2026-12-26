@@ -187,6 +187,16 @@ pub struct ParseOptions<'a> {
     pub stream_hint: Option<bool>,
 }
 
+pub fn inspect_responses_request(body: &Value) -> Result<RequestMeta, ProtocolError> {
+    let object = require_object(body, "body")?;
+    let model = require_non_empty_string(object, "model", "body.model")?;
+    if !object.contains_key("input") {
+        return Err(ProtocolError::invalid("input must be provided"));
+    }
+    let stream = object.get("stream").and_then(|entry| entry.as_bool()).unwrap_or(false);
+    Ok(RequestMeta { model, stream })
+}
+
 pub fn inspect_request(
     protocol: Protocol,
     body: &Value,

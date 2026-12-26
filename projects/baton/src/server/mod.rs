@@ -4,6 +4,7 @@ pub mod auth;
 pub mod body;
 pub mod errors;
 pub mod gateway;
+pub mod models;
 pub mod providers;
 pub mod security;
 pub mod subscriptions;
@@ -27,7 +28,13 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/state", get(admin::state_handler))
         .route("/usage", get(admin::usage_handler))
         .route("/logs", get(admin::logs_handler))
-        .route("/models", get(admin::models_handler))
+        .route("/models", get(models::models_handler).post(models::model_create))
+        .route("/models/discover", post(models::model_discover))
+        .route(
+            "/models/{id}",
+            put(models::model_update).delete(models::model_delete),
+        )
+        .route("/models/{id}/test", post(models::model_test))
         .route("/providers", get(providers::providers_handler).post(providers::provider_create))
         .route("/presets", get(providers::presets_handler))
         .route("/providers/test", post(providers::provider_test))
@@ -67,6 +74,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         )
         .nest("/api", admin)
         .route("/v1/chat/completions", post(gateway::openai_chat))
+        .route("/v1/responses", post(gateway::openai_responses))
         .route("/v1/messages", post(gateway::anthropic_messages))
         .route("/v1/models", get(gateway::openai_models))
         .route("/v1beta/models", get(gateway::gemini_models))

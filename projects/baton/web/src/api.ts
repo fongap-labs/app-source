@@ -8,6 +8,7 @@ import type {
   ConnectionTestResult,
   LogsResponse,
   MaskPreviewResult,
+  ModelsResponse,
   PresetProvider,
   ProviderInfo,
   RouteDecision,
@@ -228,6 +229,50 @@ export async function cancelSubscriptionLogin(loginId: string): Promise<void> {
 export async function fetchSubscriptions(): Promise<SubscriptionInfo[]> {
   return (await apiRequest<{ subscriptions: SubscriptionInfo[] }>("/api/subscriptions"))
     .subscriptions;
+}
+
+export async function fetchModels(): Promise<ModelsResponse> {
+  return apiRequest<ModelsResponse>("/api/models");
+}
+
+export async function createModel(payload: Record<string, unknown>): Promise<ConfigSaveResult> {
+  return apiRequest<ConfigSaveResult>("/api/models", { method: "POST", body: payload });
+}
+
+export async function updateModel(
+  id: string,
+  payload: Record<string, unknown>,
+): Promise<ConfigSaveResult> {
+  return apiRequest<ConfigSaveResult>(`/api/models/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export async function deleteModel(id: string): Promise<ConfigSaveResult> {
+  return apiRequest<ConfigSaveResult>(`/api/models/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function discoverModels(
+  upstreamId: string,
+  apply: boolean,
+): Promise<Record<string, unknown>> {
+  return apiRequest<Record<string, unknown>>("/api/models/discover", {
+    method: "POST",
+    body: { upstreamId, apply },
+  });
+}
+
+export async function testModel(
+  id: string,
+  payload: Record<string, unknown> = {},
+): Promise<ConnectionTestResult> {
+  return apiRequest<ConnectionTestResult>(`/api/models/${encodeURIComponent(id)}/test`, {
+    method: "POST",
+    body: payload,
+  });
 }
 
 export async function subscriptionAction(
