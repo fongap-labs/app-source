@@ -145,3 +145,33 @@ export interface AgentConfigResult {
 export interface LogsResponse {
   logs: RequestLog[];
 }
+
+export interface ConfigResponse {
+  config: Record<string, unknown>;
+  runningConfig: Record<string, unknown>;
+  pathConfigured: boolean;
+  revision: number;
+}
+
+export interface ConfigStatus {
+  saved: boolean;
+  applied: boolean;
+  restartRequired: boolean;
+  restartFields: string[];
+  revision: number;
+  configPath: string | null;
+}
+
+export interface ConfigSaveResult {
+  saved: boolean;
+  applied: boolean;
+  restartRequired: boolean;
+  restartReason: string | null;
+  revision: number;
+  restored?: boolean;
+}
+
+export interface ConfigValidationResult {
+  valid: boolean;
+  error?: { code: string; path: string; message: string };
+}

@@ -1,6 +1,10 @@
 import type {
   AgentConfigResult,
   AppState,
+  ConfigResponse,
+  ConfigSaveResult,
+  ConfigStatus,
+  ConfigValidationResult,
   LogsResponse,
   MaskPreviewResult,
   RouteDecision,
@@ -94,4 +98,35 @@ export async function previewMask(text: string): Promise<MaskPreviewResult> {
 
 export async function generateAgentConfig(protocol: string): Promise<AgentConfigResult> {
   return apiRequest<AgentConfigResult>("/api/agent-config", { method: "POST", body: { protocol } });
+}
+
+export async function fetchConfig(): Promise<ConfigResponse> {
+  return apiRequest<ConfigResponse>("/api/config");
+}
+
+export async function fetchConfigStatus(): Promise<ConfigStatus> {
+  return apiRequest<ConfigStatus>("/api/config/status");
+}
+
+export async function validateConfig(config: unknown): Promise<ConfigValidationResult> {
+  return apiRequest<ConfigValidationResult>("/api/config/validate", {
+    method: "POST",
+    body: config,
+  });
+}
+
+export async function saveConfig(
+  config: unknown,
+  baseRevision?: number,
+): Promise<ConfigSaveResult> {
+  const body = baseRevision === undefined ? config : { ...(config as object), baseRevision };
+  return apiRequest<ConfigSaveResult>("/api/config", { method: "PUT", body });
+}
+
+export async function restoreConfig(): Promise<ConfigSaveResult> {
+  return apiRequest<ConfigSaveResult>("/api/config/restore", { method: "POST" });
+}
+
+export async function restartGateway(): Promise<void> {
+  await apiRequest<Record<string, never>>("/api/restart", { method: "POST" });
 }

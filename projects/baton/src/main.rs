@@ -274,7 +274,7 @@ async fn run_server(
     #[cfg(not(feature = "desktop-ui"))]
     let _ = client_startup;
     let config_path = AppState::resolve_path(cli.config.clone());
-    let configured = config_path.is_some();
+    let configured = config_path.as_ref().is_some_and(|path| path.exists());
     let config = match &config_path {
         Some(path) => match Config::load_from_path(path) {
             Ok(config) => config,
@@ -299,13 +299,24 @@ async fn run_server(
             std::process::exit(73);
         }
     };
-    let listener = match TcpListener::bind((host.as_str(), port)).await {
-        Ok(listener) => listener,
-        Err(error) => {
-            eprintln!("unable to bind {host}:{port}: {error}");
-            std::process::exit(65);
+    let retry_bind = std::env::var("BATON_RESTART").ok().as_deref() == Some("1");
+    let mut listener = None;
+    for attempt in 0..if retry_bind { 15 } else { 1 } {
+        match TcpListener::bind((host.as_str(), port)).await {
+            Ok(bound) => {
+                listener = Some(bound);
+                break;
+            }
+            Err(error) if retry_bind && attempt < 14 => {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+            Err(error) => {
+                eprintln!("unable to bind {host}:{port}: {error}");
+                std::process::exit(65);
+            }
         }
-    };
+    }
+    let listener = listener.expect("listener bound");
     let actual_port = match listener.local_addr() {
         Ok(address) => address.port(),
         Err(error) => {

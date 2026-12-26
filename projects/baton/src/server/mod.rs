@@ -31,6 +31,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/mask-preview", post(admin::mask_preview))
         .route("/agent-config", post(admin::agent_config))
         .route("/config", get(admin::config_get).put(admin::config_put))
+        .route("/config/validate", post(admin::config_validate))
+        .route("/config/restore", post(admin::config_restore))
+        .route("/config/status", get(admin::config_status))
+        .route("/restart", post(admin::restart))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_admin,

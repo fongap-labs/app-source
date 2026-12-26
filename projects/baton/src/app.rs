@@ -26,15 +26,19 @@ const LOGIN_BLOCK_SECS: u64 = 30;
 #[derive(Debug, Clone)]
 pub struct RequestId(pub String);
 
-pub struct AppState {
+pub struct RuntimeState {
     pub config: Config,
-    pub config_path: Option<PathBuf>,
-    pub configured: bool,
     pub privacy: PrivacyEngine,
     pub privacy_warning: Option<String>,
-    pub router: Arc<RuntimeRouter>,
     pub transport: Arc<UpstreamTransport>,
     pub concurrency: Arc<Semaphore>,
+}
+
+pub struct AppState {
+    pub runtime: std::sync::RwLock<Arc<RuntimeState>>,
+    pub config_path: Option<PathBuf>,
+    pub configured: bool,
+    pub router: Arc<RuntimeRouter>,
     pub ledger: Arc<Mutex<Ledger>>,
     pub ledger_store: LedgerStore,
     pub ledger_dirty: AtomicBool,
@@ -43,6 +47,7 @@ pub struct AppState {
     pub gateway_keys: Vec<String>,
     pub sessions: Mutex<HashMap<String, Instant>>,
     pub login_guard: Mutex<LoginGuard>,
+    pub config_guard: Mutex<u64>,
     pub listen_host: String,
     pub listen_port: u16,
     pub gateway_url: String,
@@ -119,7 +124,7 @@ impl AppState {
                 }
             }
         }
-        None
+        Some(Config::default().data_dir().join("config.json"))
     }
 
     pub fn resolve_listen(
@@ -223,15 +228,18 @@ impl AppState {
             .ok()
             .filter(|entry| !entry.trim().is_empty())
             .unwrap_or_else(|| format_gateway_url(&host, port));
-        Ok(Arc::new(Self {
+        let runtime = Arc::new(RuntimeState {
             config,
-            config_path,
-            configured,
             privacy,
             privacy_warning,
-            router: Arc::new(RuntimeRouter::new()),
             transport: Arc::new(transport),
             concurrency,
+        });
+        Ok(Arc::new(Self {
+            runtime: std::sync::RwLock::new(runtime),
+            config_path,
+            configured,
+            router: Arc::new(RuntimeRouter::new()),
             ledger: Arc::new(Mutex::new(ledger)),
             ledger_store,
             ledger_dirty: AtomicBool::new(false),
@@ -240,6 +248,7 @@ impl AppState {
             gateway_keys,
             sessions: Mutex::new(HashMap::new()),
             login_guard: Mutex::new(LoginGuard::new()),
+            config_guard: Mutex::new(0),
             listen_host: host,
             listen_port: port,
             gateway_url,
@@ -309,7 +318,7 @@ impl AppState {
     }
 
     pub fn persist_ledger_if_dirty(&self) -> Result<(), String> {
-        if !self.config.storage.persist_usage {
+        if !self.runtime().config.storage.persist_usage {
             return Ok(());
         }
         if !self.ledger_dirty.swap(false, Ordering::AcqRel) {
@@ -324,7 +333,7 @@ impl AppState {
     }
 
     pub fn flush_ledger(&self) {
-        if self.config.storage.persist_usage {
+        if self.runtime().config.storage.persist_usage {
             let snapshot = self
                 .ledger
                 .lock()
@@ -336,8 +345,31 @@ impl AppState {
         }
     }
 
+    pub fn runtime(&self) -> Arc<RuntimeState> {
+        Arc::clone(
+            &*self
+                .runtime
+                .read()
+                .unwrap_or_else(|error| error.into_inner()),
+        )
+    }
+
+    pub fn commit_runtime(&self, runtime: RuntimeState) {
+        *self
+            .runtime
+            .write()
+            .unwrap_or_else(|error| error.into_inner()) = Arc::new(runtime);
+    }
+
     pub fn max_request_bytes(&self) -> usize {
-        self.config.limits.max_request_bytes
+        self.runtime().config.limits.max_request_bytes
+    }
+
+    pub fn config_revision(&self) -> u64 {
+        *self
+            .config_guard
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
     }
 }
 

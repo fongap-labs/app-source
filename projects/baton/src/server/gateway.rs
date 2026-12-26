@@ -145,6 +145,7 @@ pub async fn openai_models(
         );
     }
     let data = state
+        .runtime()
         .config
         .all_models()
         .into_iter()
@@ -185,6 +186,7 @@ pub async fn gemini_models(
         );
     }
     let models = state
+        .runtime()
         .config
         .all_models()
         .into_iter()
@@ -283,7 +285,7 @@ async fn handle_inbound(
         }
     };
     let model = meta.model.trim().to_string();
-    if model.is_empty() || model.chars().count() > state.config.limits.max_model_chars {
+    if model.is_empty() || model.chars().count() > state.runtime().config.limits.max_model_chars {
         return protocol_error_response(
             protocol,
             400,
@@ -292,8 +294,8 @@ async fn handle_inbound(
             &request_id,
         );
     }
-    let mut masker: Option<Masker> = if state.config.privacy.enabled {
-        Some(state.privacy.masker())
+    let mut masker: Option<Masker> = if state.runtime().config.privacy.enabled {
+        Some(state.runtime().privacy.masker())
     } else {
         None
     };
@@ -308,8 +310,8 @@ async fn handle_inbound(
             );
         }
     }
-    if !RuntimeRouter::has_capability(&state.config, "api-gateway")
-        || !RuntimeRouter::has_capability(&state.config, "smart-routing")
+    if !RuntimeRouter::has_capability(&state.runtime().config, "api-gateway")
+        || !RuntimeRouter::has_capability(&state.runtime().config, "smart-routing")
     {
         return protocol_error_response(
             protocol,
@@ -319,7 +321,7 @@ async fn handle_inbound(
             &request_id,
         );
     }
-    if let Err(error) = state.router.ordered_candidates(&state.config, &model) {
+    if let Err(error) = state.router.ordered_candidates(&state.runtime().config, &model) {
         return match error {
             RouteError::MissingEntitlement(_) => protocol_error_response(
                 protocol,
@@ -337,7 +339,7 @@ async fn handle_inbound(
             ),
         };
     }
-    let permit = match state.concurrency.clone().try_acquire_owned() {
+    let permit = match state.runtime().concurrency.clone().try_acquire_owned() {
         Ok(permit) => permit,
         Err(_) => {
             return protocol_error_response(
@@ -351,10 +353,11 @@ async fn handle_inbound(
     };
     let started = Instant::now();
     let stream = meta.stream;
-    let result = state
+    let runtime = state.runtime();
+    let result = runtime
         .transport
         .execute(
-            &state.config,
+            &runtime.config,
             &state.router,
             ForwardInput {
                 inbound_protocol: protocol,
@@ -440,7 +443,7 @@ async fn handle_inbound(
             );
         }
     };
-    let resolved_model = state.config.resolve_model(&model);
+    let resolved_model = state.runtime().config.resolve_model(&model);
     handle_success(
         state,
         request_id,
@@ -846,7 +849,7 @@ fn start_stream(
 ) -> Response {
     let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(16);
     let response_request_id = request_id.clone();
-    let max_response_bytes = state.config.limits.max_response_bytes;
+    let max_response_bytes = state.runtime().config.limits.max_response_bytes;
     let max_event_bytes = MAX_SSE_EVENT_BYTES.min(max_response_bytes.max(1));
     tokio::spawn(async move {
         let _permit = permit;
@@ -1088,7 +1091,7 @@ fn json_response(status: u16, payload: Value) -> Response {
 }
 
 fn record_request(state: &AppState, log: RequestLog) {
-    let max_logs = state.config.limits.max_logs;
+    let max_logs = state.runtime().config.limits.max_logs;
     if let Ok(mut ledger) = state.ledger.lock() {
         ledger.record_request(log, max_logs);
     }
