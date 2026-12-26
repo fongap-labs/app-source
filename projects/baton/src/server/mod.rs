@@ -132,8 +132,12 @@ async fn index_handler(
             .flat_map(|query| url::form_urlencoded::parse(query.as_bytes()))
             .find(|(name, _)| name == "client_token")
             .map(|(_, value)| value.into_owned());
-        match token.filter(|token| state.validate_client_token(token)) {
+        match token {
+            Some(token) if !state.validate_client_token(&token) => {
+                return simple_error(StatusCode::FORBIDDEN, "CLIENT_ONLY", &request_id.0);
+            }
             Some(token) => token,
+            None if crate::app::is_loopback_host(&state.listen_host) => String::new(),
             None => return simple_error(StatusCode::FORBIDDEN, "CLIENT_ONLY", &request_id.0),
         }
     };

@@ -30,12 +30,6 @@ pub async fn session_status(
     .into_response()
 }
 
-#[cfg(feature = "desktop-ui")]
-pub async fn login(Extension(request_id): Extension<RequestId>) -> Response {
-    simple_error(StatusCode::FORBIDDEN, "CLIENT_ONLY", &request_id.0)
-}
-
-#[cfg(not(feature = "desktop-ui"))]
 pub async fn login(
     State(state): State<Arc<AppState>>,
     Extension(request_id): Extension<RequestId>,

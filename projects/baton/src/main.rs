@@ -5,7 +5,7 @@
 )]
 
 use baton::app::AppState;
-use baton::config::{APP_VERSION, Config, ENV_LOG, ENV_PORT};
+use baton::config::{APP_VERSION, Config, ENV_CONFIG, ENV_LOG, ENV_PORT, LEGACY_ENV_CONFIG};
 use baton::desktop::{
     AutostartSpec, acquire_instance_lock, install_autostart, uninstall_autostart,
 };
@@ -273,17 +273,27 @@ async fn run_server(
 ) {
     #[cfg(not(feature = "desktop-ui"))]
     let _ = client_startup;
+    let explicit_config = cli.config.is_some()
+        || [ENV_CONFIG, LEGACY_ENV_CONFIG].iter().any(|name| {
+            std::env::var(name)
+                .ok()
+                .is_some_and(|value| !value.trim().is_empty())
+        });
     let config_path = AppState::resolve_path(cli.config.clone());
     let configured = config_path.as_ref().is_some_and(|path| path.exists());
     let config = match &config_path {
-        Some(path) => match Config::load_from_path(path) {
+        Some(path) if path.exists() => match Config::load_from_path(path) {
             Ok(config) => config,
             Err(error) => {
                 eprintln!("{error}");
                 std::process::exit(64);
             }
         },
-        None => match Config::default().normalized() {
+        Some(path) if explicit_config => {
+            eprintln!("CONFIG_READ_FAILED at {}: configuration file not found", path.display());
+            std::process::exit(64);
+        }
+        _ => match Config::default().normalized() {
             Ok(config) => config,
             Err(error) => {
                 eprintln!("{error}");

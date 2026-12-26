@@ -810,9 +810,9 @@
   "acceptance": [
     {
       "id": "A01",
-      "status": "PARTIAL",
+      "status": "PASS",
       "scope": "Fresh install with default config path and wizard entry",
-      "evidence": "Default data_dir/config.json + /api/state configured=false; live Desktop install pending"
+      "evidence": "tests/config_apply.rs + scripts/accept-desktop.mjs fresh install with default config path (configured=false)"
     },
     {
       "id": "A02",
@@ -940,6 +940,21 @@
       "status": "PASS",
       "scope": "Client cancellation and error recovery",
       "evidence": "tests/gateway_integration.rs cancel/error tests"
+    },
+    {
+      "id": "A19",
+      "status": "PASS",
+      "scope": "Desktop startup and run",
+      "evidence": "build-desktop.mjs produced Baton-desktop-win-x64.zip; accept-desktop.mjs passed health/static/login/state/gateway checks"
+    },
+    {
+      "id": "A20",
+      "status": "BLOCKED",
+      "scope": "Docker startup and run",
+      "evidence": "Dockerfile updated with BATON_DELIVERY=docker; docker CLI unavailable in this environment",
+      "blocker": "Install Docker engine"
     }
-  ]
+  ],
+  "final_status": "PARTIAL",
+  "final_evidence": "node scripts/ci.mjs passed; Desktop build + acceptance passed; live ChatGPT credentials, Docker engine and installed Agent clients unavailable"
 }

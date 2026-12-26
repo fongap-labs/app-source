@@ -106,10 +106,12 @@ impl AppState {
         host: String,
         port: u16,
     ) -> Result<Arc<Self>, String> {
-        let configured = config_path.is_some();
+        let configured = config_path.as_ref().is_some_and(|path| path.exists());
         let config = match &config_path {
-            Some(path) => Config::load_from_path(path).map_err(|error| error.to_string())?,
-            None => Config::default()
+            Some(path) if path.exists() => {
+                Config::load_from_path(path).map_err(|error| error.to_string())?
+            }
+            _ => Config::default()
                 .normalized()
                 .map_err(|error| error.to_string())?,
         };
