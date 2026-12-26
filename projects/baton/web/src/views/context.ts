@@ -3,6 +3,7 @@ import type { ThemeChoice } from "../theme.js";
 
 export type ViewId =
   | "overview"
+  | "accounts"
   | "providers"
   | "models"
   | "routing"

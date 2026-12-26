@@ -71,3 +71,35 @@ pub fn resolve_keyring_secret(service: &str, account: &str) -> Result<String, St
         .insert(cache_key, trimmed.clone());
     Ok(trimmed)
 }
+
+pub fn set_keyring_secret(service: &str, account: &str, secret: &str) -> Result<(), String> {
+    if secret.trim().is_empty() {
+        return Err("credential must not be empty".to_string());
+    }
+    let entry = keyring::Entry::new(service, account)
+        .map_err(|_| "unable to open system credential store".to_string())?;
+    entry
+        .set_password(secret)
+        .map_err(|_| "unable to save credential in system credential store".to_string())?;
+    let cache_key = format!("{service}\0{account}");
+    let cache = KEYRING_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(mut map) = cache.lock() {
+        map.insert(cache_key, secret.trim_end_matches(['\r', '\n']).to_string());
+    }
+    Ok(())
+}
+
+pub fn delete_keyring_secret(service: &str, account: &str) -> Result<(), String> {
+    let entry = keyring::Entry::new(service, account)
+        .map_err(|_| "unable to open system credential store".to_string())?;
+    match entry.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => {}
+        Err(_) => return Err("unable to delete credential from system credential store".to_string()),
+    }
+    let cache_key = format!("{service}\0{account}");
+    let cache = KEYRING_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(mut map) = cache.lock() {
+        map.remove(&cache_key);
+    }
+    Ok(())
+}

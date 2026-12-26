@@ -128,6 +128,7 @@ pub fn origin_allowed(state: &AppState, headers: &HeaderMap, host_header: Option
 
 pub fn normalized_allowed_hosts(state: &AppState) -> BTreeSet<String> {
     state
+        .runtime()
         .config
         .server
         .allowed_hosts

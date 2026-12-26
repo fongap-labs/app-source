@@ -15,6 +15,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 pub type ByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, reqwest::Error>> + Send>>;
@@ -30,6 +31,9 @@ pub struct ForwardInput<'a> {
     pub masked_body: &'a Value,
     pub stream: bool,
     pub model_hint: &'a str,
+    pub responses_api: bool,
+    pub session_key: Option<&'a str>,
+    pub subscription_manager: Option<Arc<crate::core::subscription::SubscriptionManager>>,
 }
 
 pub struct ForwardSuccess {
@@ -40,6 +44,7 @@ pub struct ForwardSuccess {
     pub body: ForwardBody,
     pub attempts: Vec<AttemptRecord>,
     pub idle_timeout_ms: u64,
+    pub account: Option<String>,
 }
 
 pub enum ForwardBody {
@@ -76,6 +81,10 @@ pub struct UpstreamTransport {
 }
 
 impl UpstreamTransport {
+    pub fn client(&self) -> &reqwest::Client {
+        &self.client
+    }
+
     pub fn build(config: &Config) -> Result<Self, String> {
         let mut builder = reqwest::Client::builder()
             .redirect(Policy::none())
@@ -118,7 +127,7 @@ impl UpstreamTransport {
         router: &RuntimeRouter,
         input: ForwardInput<'_>,
     ) -> Result<ForwardSuccess, ForwardError> {
-        let candidates = match router.ordered_candidates(config, input.model_hint) {
+        let candidates = match router.ordered_candidates(config, input.model_hint, input.session_key) {
             Ok(candidates) => candidates,
             Err(crate::core::routing::RouteError::MissingEntitlement(capability)) => {
                 return Err(ForwardError::Internal(format!(
@@ -134,10 +143,15 @@ impl UpstreamTransport {
         let max_attempts = config.routing.max_attempts.max(1);
         let mut attempts = Vec::new();
         let mut sends = 0usize;
+        let mut stop_retrying = false;
+        let mut refreshed_upstreams = std::collections::HashSet::new();
         let mut protocol_error: Option<ProtocolError> = None;
         let mut canonical_cache: Option<Result<CanonicalRequest, ProtocolError>> = None;
 
         for _round in 0..max_attempts {
+            if stop_retrying {
+                break;
+            }
             let mut sent_this_round = false;
             for candidate in &candidates {
                 if sends >= max_attempts {
@@ -150,7 +164,17 @@ impl UpstreamTransport {
                     });
                     continue;
                 };
-                let Some(account) = router.select_account(&candidate.upstream) else {
+                let preferred_account = if config.routing.session_affinity {
+                    input
+                        .session_key
+                        .and_then(|key| router.affinity_for(key))
+                        .and_then(|(upstream_id, account_id)| {
+                            (upstream_id == candidate.upstream.id).then_some(account_id)
+                        })
+                } else {
+                    None
+                };
+                let Some(account) = router.select_account_for(&candidate.upstream, preferred_account.as_deref()) else {
                     attempts.push(AttemptRecord {
                         provider: candidate.upstream.id.clone(),
                         outcome: "no-account".to_string(),
@@ -166,7 +190,23 @@ impl UpstreamTransport {
                 }
                 let outbound_model = candidate.outbound_model();
                 let target_protocol = candidate.upstream.protocol;
-                let (payload, target_path) = if target_protocol == input.inbound_protocol {
+                let (payload, target_path) = if input.responses_api {
+                    if target_protocol != Protocol::Openai {
+                        protocol_error = Some(protocol::ProtocolError::invalid(
+                            "Responses API requires an OpenAI-compatible upstream",
+                        ));
+                        attempts.push(AttemptRecord {
+                            provider: candidate.upstream.id.clone(),
+                            outcome: "unsupported-request".to_string(),
+                        });
+                        continue;
+                    }
+                    let mut body = input.masked_body.clone();
+                    if let Some(object) = body.as_object_mut() {
+                        object.insert("model".to_string(), Value::String(outbound_model.clone()));
+                    }
+                    (body, "/responses".to_string())
+                } else if target_protocol == input.inbound_protocol {
                     let mut body = input.masked_body.clone();
                     if target_protocol != Protocol::Gemini {
                         if let Some(object) = body.as_object_mut() {
@@ -244,9 +284,9 @@ impl UpstreamTransport {
                 sends += 1;
                 sent_this_round = true;
                 router.record_attempt(&candidate.upstream.id);
-                let request = self.client.post(&url).headers(headers).body(body_bytes);
+                let request = self.client.post(&url).headers(headers).body(body_bytes.clone());
                 let send_result = tokio::time::timeout(timeout, request.send()).await;
-                let response = match send_result {
+                let mut response = match send_result {
                     Err(_) => {
                         attempts.push(AttemptRecord {
                             provider: candidate.upstream.id.clone(),
@@ -258,7 +298,8 @@ impl UpstreamTransport {
                             config.routing.cooldown_ms,
                             std::time::Instant::now(),
                         );
-                        continue;
+                        stop_retrying = true;
+                        break;
                     }
                     Ok(Err(error)) => {
                         let outcome = if error.is_timeout() {
@@ -278,11 +319,55 @@ impl UpstreamTransport {
                             config.routing.cooldown_ms,
                             std::time::Instant::now(),
                         );
+                        if error.is_timeout() {
+                            stop_retrying = true;
+                            break;
+                        }
                         continue;
                     }
                     Ok(Ok(response)) => response,
                 };
-                let status = response.status().as_u16();
+                let mut status = response.status().as_u16();
+                let membership_account = config
+                    .subscriptions
+                    .iter()
+                    .find(|account| account.enabled && account.upstream_id == candidate.upstream.id)
+                    .map(|account| account.id.clone());
+                if status == 401
+                    && membership_account.is_some()
+                    && !refreshed_upstreams.contains(&candidate.upstream.id)
+                {
+                    if let (Some(manager), Some(account_id)) =
+                        (&input.subscription_manager, membership_account)
+                    {
+                        refreshed_upstreams.insert(candidate.upstream.id.clone());
+                        if manager
+                            .refresh(&account_id, &config.data_dir(), &self.client)
+                            .await
+                            .is_ok()
+                        {
+                            if let Ok(refreshed_headers) = build_request_headers(
+                                config,
+                                &candidate.upstream,
+                                &account.auth,
+                                &account.id,
+                                input.stream,
+                            ) {
+                                if let Ok(retry) = tokio::time::timeout(
+                                    timeout,
+                                    self.client.post(&url).headers(refreshed_headers).body(body_bytes.clone()).send(),
+                                )
+                                .await
+                                {
+                                    if let Ok(retry_response) = retry {
+                                        status = retry_response.status().as_u16();
+                                        response = retry_response;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 let content_type = response
                     .headers()
                     .get(reqwest::header::CONTENT_TYPE)
@@ -312,6 +397,7 @@ impl UpstreamTransport {
                 if status >= 400 {
                     match tokio::time::timeout(timeout, response.bytes()).await {
                         Ok(Ok(bytes)) if bytes.len() <= self.max_response_bytes => {
+                            router.bind_session_affinity(config, input.session_key, &candidate.upstream.id, &account.id);
                             router.record_success(&candidate.upstream.id);
                             return Ok(ForwardSuccess {
                                 provider: candidate.upstream.id.clone(),
@@ -321,6 +407,7 @@ impl UpstreamTransport {
                                 body: ForwardBody::Buffered(bytes),
                                 attempts,
                                 idle_timeout_ms: candidate.upstream.timeout_ms,
+                account: Some(account.id.clone()),
                             });
                         }
                         Ok(Ok(_)) => {
@@ -369,6 +456,7 @@ impl UpstreamTransport {
                         );
                         continue;
                     }
+                    router.bind_session_affinity(config, input.session_key, &candidate.upstream.id, &account.id);
                     router.record_success(&candidate.upstream.id);
                     return Ok(ForwardSuccess {
                         provider: candidate.upstream.id.clone(),
@@ -378,10 +466,12 @@ impl UpstreamTransport {
                         body: ForwardBody::Stream(Box::pin(response.bytes_stream())),
                         attempts,
                         idle_timeout_ms: candidate.upstream.timeout_ms,
+                account: Some(account.id.clone()),
                     });
                 }
                 match tokio::time::timeout(timeout, response.bytes()).await {
                     Ok(Ok(bytes)) if bytes.len() <= self.max_response_bytes => {
+                        router.bind_session_affinity(config, input.session_key, &candidate.upstream.id, &account.id);
                         router.record_success(&candidate.upstream.id);
                         return Ok(ForwardSuccess {
                             provider: candidate.upstream.id.clone(),
@@ -391,6 +481,7 @@ impl UpstreamTransport {
                             body: ForwardBody::Buffered(bytes),
                             attempts,
                             idle_timeout_ms: candidate.upstream.timeout_ms,
+                account: Some(account.id.clone()),
                         });
                     }
                     Ok(Ok(_)) => {

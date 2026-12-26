@@ -1,4 +1,4 @@
-use crate::config::PrivacyConfig;
+use crate::config::{CustomPrivacyRule, PrivacyConfig, PrivacyMode};
 use rand::RngCore;
 use regex::Regex;
 use serde::Deserialize;
@@ -57,41 +57,72 @@ pub struct PrivacyEngine {
     rules: Vec<CompiledRule>,
     version: String,
     max_entries: usize,
+    mask_tool_arguments: bool,
 }
 
 impl PrivacyEngine {
     pub fn load(config: &PrivacyConfig, max_entries: usize) -> (Self, Option<String>) {
-        if let Some(path) = &config.external_rules_file {
+        if !config.enabled || config.mode == PrivacyMode::Off {
+            return (
+                Self {
+                    rules: Vec::new(),
+                    version: "off".to_string(),
+                    max_entries,
+                    mask_tool_arguments: config.mask_tool_arguments,
+                },
+                None,
+            );
+        }
+        let (mut engine, warning) = if let Some(path) = &config.external_rules_file {
             match load_rules_file(path) {
-                Ok(engine) => return (engine.with_max_entries(max_entries), None),
+                Ok(engine) => (engine, None),
                 Err(error) => {
                     let (baseline, _) = baseline(max_entries);
+                    (baseline, Some(format!("external privacy rules rejected: {error}")))
+                }
+            }
+        } else {
+            let path = std::env::var(crate::config::ENV_PRIVACY_RULES).ok();
+            if let Some(path) = path.filter(|value| !value.trim().is_empty()) {
+                match load_rules_file(Path::new(path.trim())) {
+                    Ok(engine) => (engine, None),
+                    Err(error) => {
+                        let (baseline, _) = baseline(max_entries);
+                        (baseline, Some(format!("external privacy rules rejected: {error}")))
+                    }
+                }
+            } else {
+                baseline(max_entries)
+            }
+        };
+        engine.mask_tool_arguments = config.mask_tool_arguments;
+        if config.mode == PrivacyMode::Custom && !config.custom_rules.is_empty() {
+            match compile_custom_rules(&config.custom_rules, engine.version.clone()) {
+                Ok(extra) => {
+                    for rule in extra.rules {
+                        if engine.rules.len() < MAX_RULE_PATTERNS {
+                            engine.rules.push(rule);
+                        }
+                    }
+                    engine.version.push_str("+custom");
+                }
+                Err(error) => {
                     return (
-                        baseline,
-                        Some(format!("external privacy rules rejected: {error}")),
+                        engine.with_max_entries(max_entries),
+                        Some(format!("custom privacy rules rejected: {error}; using baseline")),
                     );
                 }
             }
         }
-        let path = std::env::var(crate::config::ENV_PRIVACY_RULES).ok();
-        if let Some(path) = path.filter(|value| !value.trim().is_empty()) {
-            let path = Path::new(path.trim());
-            match load_rules_file(path) {
-                Ok(engine) => return (engine.with_max_entries(max_entries), None),
-                Err(error) => {
-                    let (baseline, _) = baseline(max_entries);
-                    return (
-                        baseline,
-                        Some(format!("external privacy rules rejected: {error}")),
-                    );
-                }
-            }
-        }
-        baseline(max_entries)
+        (engine.with_max_entries(max_entries), warning)
     }
 
     pub fn baseline(max_entries: usize) -> (Self, Option<String>) {
         baseline(max_entries)
+    }
+
+    pub fn mask_tool_arguments(&self) -> bool {
+        self.mask_tool_arguments
     }
 
     fn with_max_entries(mut self, max_entries: usize) -> Self {
@@ -166,6 +197,42 @@ fn compile_rules(file: RulesFile) -> Result<PrivacyEngine, String> {
         rules,
         version: file.version,
         max_entries: 1024,
+        mask_tool_arguments: true,
+    })
+}
+
+fn compile_custom_rules(
+    rules: &[CustomPrivacyRule],
+    version: String,
+) -> Result<PrivacyEngine, String> {
+    if rules.len() > MAX_RULE_PATTERNS {
+        return Err("too many custom rules".to_string());
+    }
+    let mut compiled = Vec::with_capacity(rules.len());
+    for rule in rules {
+        if rule.kind.is_empty()
+            || rule.kind.len() > 64
+            || !rule.kind.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        {
+            return Err("invalid custom rule kind".to_string());
+        }
+        if rule.pattern.is_empty() || rule.pattern.len() > MAX_PATTERN_LENGTH {
+            return Err("invalid custom rule pattern length".to_string());
+        }
+        let regex = Regex::new(&rule.pattern).map_err(|_| "invalid custom rule pattern".to_string())?;
+        if regex.capture_names().flatten().all(|name| name != "secret") {
+            return Err("custom rule must declare a secret capture group".to_string());
+        }
+        compiled.push(CompiledRule {
+            kind: rule.kind.clone(),
+            regex,
+        });
+    }
+    Ok(PrivacyEngine {
+        rules: compiled,
+        version,
+        max_entries: 1024,
+        mask_tool_arguments: true,
     })
 }
 
@@ -253,6 +320,11 @@ impl Masker {
             Value::Object(map) => {
                 for (key, entry) in map.iter_mut() {
                     if key == "model" {
+                        continue;
+                    }
+                    if !self.engine.mask_tool_arguments
+                        && matches!(key.as_str(), "tool_calls" | "arguments" | "function_call")
+                    {
                         continue;
                     }
                     self.mask_json(entry)?;

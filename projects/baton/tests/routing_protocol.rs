@@ -26,7 +26,7 @@ fn routing_is_deterministic_and_model_aliases_resolve() {
         ]
     }));
     let router = baton::core::routing::RuntimeRouter::new();
-    let preview = router.route_preview(&config, "fast");
+    let preview = router.route_preview(&config, "fast", None);
     assert_eq!(preview.decision, "route");
     assert_eq!(preview.primary.as_deref(), Some("c"));
     assert_eq!(preview.fallbacks, vec!["a".to_string(), "b".to_string()]);
@@ -45,7 +45,7 @@ fn entitlements_deny_without_required_capability() {
         "upstreams": [{"id": "a", "protocol": "openai", "base_url": "http://127.0.0.1:1/v1", "models": ["m"]}]
     }));
     let router = baton::core::routing::RuntimeRouter::new();
-    let preview = router.route_preview(&config, "m");
+    let preview = router.route_preview(&config, "m", None);
     assert_eq!(preview.decision, "deny");
     assert_eq!(preview.reason.as_deref(), Some("missing-entitlement"));
 }

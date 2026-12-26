@@ -27,12 +27,49 @@ use tokio_stream::wrappers::ReceiverStream;
 
 const MAX_SSE_EVENT_BYTES: usize = 2 * 1024 * 1024;
 
+struct RequestMetaGuard {
+    state: Arc<AppState>,
+    id: String,
+}
+
+impl Drop for RequestMetaGuard {
+    fn drop(&mut self) {
+        if let Ok(mut map) = self.state.request_meta.lock() {
+            map.remove(&self.id);
+        }
+    }
+}
+
 struct InboundOptions<'a> {
     protocol: Protocol,
     path: &'a str,
     model_hint: Option<&'a str>,
     stream_hint: Option<bool>,
     query_key: Option<&'a str>,
+    responses_api: bool,
+}
+
+pub async fn openai_responses(
+    State(state): State<Arc<AppState>>,
+    Extension(request_id): Extension<RequestId>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    handle_inbound(
+        state,
+        request_id.0,
+        headers,
+        body,
+        InboundOptions {
+            protocol: Protocol::Openai,
+            path: "/v1/responses",
+            model_hint: None,
+            stream_hint: None,
+            query_key: None,
+            responses_api: true,
+        },
+    )
+    .await
 }
 
 pub async fn openai_chat(
@@ -52,6 +89,7 @@ pub async fn openai_chat(
             model_hint: None,
             stream_hint: None,
             query_key: None,
+            responses_api: false,
         },
     )
     .await
@@ -74,6 +112,7 @@ pub async fn anthropic_messages(
             model_hint: None,
             stream_hint: None,
             query_key: None,
+            responses_api: false,
         },
     )
     .await
@@ -120,6 +159,7 @@ pub async fn gemini_generate(
             model_hint: Some(model),
             stream_hint: Some(stream),
             query_key: query.get("key").map(String::as_str),
+            responses_api: false,
         },
     )
     .await
@@ -135,7 +175,7 @@ pub async fn openai_models(
     {
         return response;
     }
-    if !state.configured {
+    if !state.is_configured() {
         return protocol_error_response(
             Protocol::Openai,
             503,
@@ -145,6 +185,7 @@ pub async fn openai_models(
         );
     }
     let data = state
+        .runtime()
         .config
         .all_models()
         .into_iter()
@@ -175,7 +216,7 @@ pub async fn gemini_models(
     ) {
         return response;
     }
-    if !state.configured {
+    if !state.is_configured() {
         return protocol_error_response(
             Protocol::Gemini,
             503,
@@ -185,6 +226,7 @@ pub async fn gemini_models(
         );
     }
     let models = state
+        .runtime()
         .config
         .all_models()
         .into_iter()
@@ -207,7 +249,7 @@ async fn handle_inbound(
     options: InboundOptions<'_>,
 ) -> Response {
     let protocol = options.protocol;
-    if !state.configured {
+    if !state.is_configured() {
         return protocol_error_response(
             protocol,
             503,
@@ -276,14 +318,18 @@ async fn handle_inbound(
         model_hint: options.model_hint,
         stream_hint: options.stream_hint,
     };
-    let meta = match protocol::inspect_request(protocol, &body_value, parse_options) {
+    let meta = match if options.responses_api {
+        protocol::inspect_responses_request(&body_value)
+    } else {
+        protocol::inspect_request(protocol, &body_value, parse_options)
+    } {
         Ok(meta) => meta,
         Err(error) => {
             return protocol_error_response(protocol, 400, error.code, &error.message, &request_id);
         }
     };
     let model = meta.model.trim().to_string();
-    if model.is_empty() || model.chars().count() > state.config.limits.max_model_chars {
+    if model.is_empty() || model.chars().count() > state.runtime().config.limits.max_model_chars {
         return protocol_error_response(
             protocol,
             400,
@@ -292,8 +338,8 @@ async fn handle_inbound(
             &request_id,
         );
     }
-    let mut masker: Option<Masker> = if state.config.privacy.enabled {
-        Some(state.privacy.masker())
+    let mut masker: Option<Masker> = if state.runtime().config.privacy.enabled {
+        Some(state.runtime().privacy.masker())
     } else {
         None
     };
@@ -308,8 +354,8 @@ async fn handle_inbound(
             );
         }
     }
-    if !RuntimeRouter::has_capability(&state.config, "api-gateway")
-        || !RuntimeRouter::has_capability(&state.config, "smart-routing")
+    if !RuntimeRouter::has_capability(&state.runtime().config, "api-gateway")
+        || !RuntimeRouter::has_capability(&state.runtime().config, "smart-routing")
     {
         return protocol_error_response(
             protocol,
@@ -319,7 +365,11 @@ async fn handle_inbound(
             &request_id,
         );
     }
-    if let Err(error) = state.router.ordered_candidates(&state.config, &model) {
+    let session_key = crate::core::routing::extract_session_key(&body_value);
+    if let Err(error) = state
+        .router
+        .ordered_candidates(&state.runtime().config, &model, session_key.as_deref())
+    {
         return match error {
             RouteError::MissingEntitlement(_) => protocol_error_response(
                 protocol,
@@ -337,7 +387,7 @@ async fn handle_inbound(
             ),
         };
     }
-    let permit = match state.concurrency.clone().try_acquire_owned() {
+    let permit = match state.runtime().concurrency.clone().try_acquire_owned() {
         Ok(permit) => permit,
         Err(_) => {
             return protocol_error_response(
@@ -351,16 +401,32 @@ async fn handle_inbound(
     };
     let started = Instant::now();
     let stream = meta.stream;
-    let result = state
+    let _meta_guard = RequestMetaGuard {
+        state: state.clone(),
+        id: request_id.clone(),
+    };
+    let client = headers
+        .get("x-baton-client")
+        .or_else(|| headers.get(header::USER_AGENT))
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.chars().take(64).collect::<String>());
+    if let Ok(mut map) = state.request_meta.lock() {
+        map.insert(request_id.clone(), (client, None));
+    }
+    let runtime = state.runtime();
+    let result = runtime
         .transport
         .execute(
-            &state.config,
+            &runtime.config,
             &state.router,
             ForwardInput {
                 inbound_protocol: protocol,
                 masked_body: &body_value,
                 stream,
                 model_hint: &model,
+                responses_api: options.responses_api,
+                session_key: session_key.as_deref(),
+                subscription_manager: Some(state.subscriptions.clone()),
             },
         )
         .await;
@@ -382,6 +448,8 @@ async fn handle_inbound(
                 output_tokens: 0,
                 stream,
                 error_code: Some(error.code.to_string()),
+            client: None,
+            account: None,
             };
             record_request(&state, log);
             return protocol_error_response(protocol, 400, error.code, &error.message, &request_id);
@@ -402,6 +470,8 @@ async fn handle_inbound(
                 output_tokens: 0,
                 stream,
                 error_code: Some("UPSTREAM_UNAVAILABLE".to_string()),
+            client: None,
+            account: None,
             };
             record_request(&state, log);
             return protocol_error_response(
@@ -429,6 +499,8 @@ async fn handle_inbound(
                 output_tokens: 0,
                 stream,
                 error_code: Some("INTERNAL_ERROR".to_string()),
+            client: None,
+            account: None,
             };
             record_request(&state, log);
             return protocol_error_response(
@@ -440,7 +512,7 @@ async fn handle_inbound(
             );
         }
     };
-    let resolved_model = state.config.resolve_model(&model);
+    let resolved_model = state.runtime().config.resolve_model(&model);
     handle_success(
         state,
         request_id,
@@ -449,6 +521,7 @@ async fn handle_inbound(
         model,
         resolved_model,
         stream,
+        options.responses_api,
         masker,
         permit,
         started,
@@ -466,11 +539,17 @@ async fn handle_success(
     requested_model: String,
     resolved_model: String,
     stream: bool,
+    responses_api: bool,
     masker: Option<Masker>,
     permit: OwnedSemaphorePermit,
     started: Instant,
     success: ForwardSuccess,
 ) -> Response {
+    if let Ok(mut map) = state.request_meta.lock() {
+        if let Some(entry) = map.get_mut(&request_id) {
+            entry.1 = success.account.clone();
+        }
+    }
     let ForwardSuccess {
         provider,
         target_protocol,
@@ -504,6 +583,8 @@ async fn handle_success(
                 output_tokens: 0,
                 stream,
                 error_code: Some("UPSTREAM_REJECTED".to_string()),
+            client: None,
+            account: None,
             };
             record_request(&state, log);
             return raw_response(status, &content_type, bytes);
@@ -523,6 +604,8 @@ async fn handle_success(
             output_tokens: 0,
             stream,
             error_code: Some("UPSTREAM_REJECTED".to_string()),
+        client: None,
+        account: None,
         };
         record_request(&state, log);
         return protocol_error_response(
@@ -541,6 +624,7 @@ async fn handle_success(
                 request_id,
                 inbound_protocol,
                 target_protocol,
+                responses_api,
                 path.to_string(),
                 requested_model,
                 resolved_model,
@@ -584,6 +668,8 @@ async fn handle_success(
             output_tokens: 0,
             stream: true,
             error_code: None,
+        client: None,
+        account: None,
         };
         record_request(&state, log);
         return raw_response(status, &content_type, bytes);
@@ -626,7 +712,24 @@ async fn handle_success(
     {
         match serde_json::from_slice::<Value>(&bytes) {
             Ok(mut value) => {
-                usage = protocol::extract_usage(inbound_protocol, &value).unwrap_or_default();
+                usage = if responses_api {
+                    value
+                        .get("usage")
+                        .and_then(Value::as_object)
+                        .map(|entry| TokenUsage {
+                            input_tokens: entry
+                                .get("input_tokens")
+                                .and_then(Value::as_u64)
+                                .unwrap_or_default(),
+                            output_tokens: entry
+                                .get("output_tokens")
+                                .and_then(Value::as_u64)
+                                .unwrap_or_default(),
+                        })
+                        .unwrap_or_default()
+                } else {
+                    protocol::extract_usage(inbound_protocol, &value).unwrap_or_default()
+                };
                 if let Some(masker) = masker.as_ref() {
                     masker.unmask_json(&mut value);
                     let serialized = serde_json::to_vec(&value).unwrap_or_else(|_| bytes.to_vec());
@@ -655,6 +758,8 @@ async fn handle_success(
         output_tokens: usage.output_tokens,
         stream: false,
         error_code: None,
+    client: None,
+    account: None,
     };
     record_request(&state, log);
     let output_type = content_type.as_str();
@@ -708,6 +813,8 @@ fn convert_response(
                 output_tokens: 0,
                 stream,
                 error_code: Some("INVALID_UPSTREAM_RESPONSE".to_string()),
+            client: None,
+            account: None,
             };
             record_request(state, log);
             return protocol_error_response(
@@ -737,6 +844,8 @@ fn convert_response(
                 output_tokens: 0,
                 stream,
                 error_code: Some(error.code.to_string()),
+            client: None,
+            account: None,
             };
             record_request(state, log);
             return protocol_error_response(
@@ -767,6 +876,8 @@ fn convert_response(
                 output_tokens: 0,
                 stream,
                 error_code: Some(error.code.to_string()),
+            client: None,
+            account: None,
             };
             record_request(state, log);
             return protocol_error_response(
@@ -797,6 +908,8 @@ fn convert_response(
         output_tokens: canonical.usage.output_tokens,
         stream,
         error_code: None,
+    client: None,
+    account: None,
     };
     record_request(state, log);
     raw_response(
@@ -832,6 +945,7 @@ fn start_stream(
     request_id: String,
     protocol: Protocol,
     target_protocol: Protocol,
+    responses_api: bool,
     path: String,
     requested_model: String,
     resolved_model: String,
@@ -846,7 +960,7 @@ fn start_stream(
 ) -> Response {
     let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(16);
     let response_request_id = request_id.clone();
-    let max_response_bytes = state.config.limits.max_response_bytes;
+    let max_response_bytes = state.runtime().config.limits.max_response_bytes;
     let max_event_bytes = MAX_SSE_EVENT_BYTES.min(max_response_bytes.max(1));
     tokio::spawn(async move {
         let _permit = permit;
@@ -920,6 +1034,7 @@ fn start_stream(
                         let processed = process_stream_event(
                             &event,
                             protocol,
+                            responses_api,
                             converter.as_mut(),
                             &mut unmasker,
                             &mut usage,
@@ -956,6 +1071,7 @@ fn start_stream(
                 let processed = process_stream_event(
                     &trailing,
                     protocol,
+                    responses_api,
                     converter.as_mut(),
                     &mut unmasker,
                     &mut usage,
@@ -1029,6 +1145,8 @@ fn start_stream(
             output_tokens: usage.output_tokens,
             stream: true,
             error_code,
+            client: None,
+            account: None,
         };
         record_request(&state, log);
     });
@@ -1049,10 +1167,14 @@ fn start_stream(
 fn process_stream_event(
     event: &[u8],
     protocol: Protocol,
+    responses_api: bool,
     converter: Option<&mut crate::forward::convert::StreamConverter>,
     unmasker: &mut Option<StreamUnmasker>,
     usage: &mut TokenUsage,
 ) -> sse::ProcessedEvent {
+    if responses_api {
+        return sse::process_responses_event(event, unmasker.as_mut(), usage);
+    }
     match converter {
         Some(converter) => {
             let converted = converter.handle_event(event, unmasker.as_mut(), usage);
@@ -1088,9 +1210,15 @@ fn json_response(status: u16, payload: Value) -> Response {
 }
 
 fn record_request(state: &AppState, log: RequestLog) {
-    let max_logs = state.config.limits.max_logs;
+    let max_logs = state.runtime().config.limits.max_logs;
+    let (client, account) = state
+        .request_meta
+        .lock()
+        .ok()
+        .and_then(|mut map| map.remove(&log.id))
+        .unwrap_or((None, None));
     if let Ok(mut ledger) = state.ledger.lock() {
-        ledger.record_request(log, max_logs);
+        ledger.record_request_with_meta(log, client, account, max_logs);
     }
     state.mark_dirty();
 }

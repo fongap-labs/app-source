@@ -39,6 +39,7 @@ ENV BATON_HOST=0.0.0.0 \
     BATON_PORT=8787 \
     BATON_DATA_DIR=/data \
     BATON_LOG=info \
+    BATON_DELIVERY=docker \
     SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 COPY --from=builder /etc/ssl/certs /etc/ssl/certs
 COPY --from=builder /usr/share/ca-certificates /usr/share/ca-certificates

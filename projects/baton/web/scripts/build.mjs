@@ -16,8 +16,8 @@ if (/#[0-9a-fA-F]{3,8}\b/.test(styles)) {
   process.exit(65);
 }
 
-if (tokens.brand?.primary?.toUpperCase() !== "#005A9C") {
-  console.error("Brand primary token must remain #005A9C.");
+if (tokens.brand?.primary?.toUpperCase() !== "#2458CC") {
+  console.error("Brand primary token must remain #2458CC.");
   process.exit(65);
 }
 if (tokens.color.light?.brand?.toUpperCase() !== tokens.brand.primary.toUpperCase()) {

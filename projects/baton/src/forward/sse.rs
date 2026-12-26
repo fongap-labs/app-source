@@ -154,6 +154,101 @@ pub fn process_event(
     }
 }
 
+pub fn process_responses_event(
+    event: &[u8],
+    unmasker: Option<&mut StreamUnmasker>,
+    usage: &mut TokenUsage,
+) -> ProcessedEvent {
+    let Ok(text) = std::str::from_utf8(event) else {
+        return ProcessedEvent {
+            bytes: event.to_vec(),
+            terminal: false,
+        };
+    };
+    let data = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("data:"))
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("\n");
+    if data == "[DONE]" {
+        return ProcessedEvent {
+            bytes: event.to_vec(),
+            terminal: true,
+        };
+    }
+    let Ok(mut value) = serde_json::from_str::<Value>(data.trim()) else {
+        return ProcessedEvent {
+            bytes: event.to_vec(),
+            terminal: false,
+        };
+    };
+    let event_type = value.get("type").and_then(Value::as_str).unwrap_or_default();
+    if event_type == "response.completed" {
+        if let Some(reported) = value
+            .get("response")
+            .and_then(|response| response.get("usage"))
+            .and_then(|usage| usage.as_object())
+        {
+            let input_tokens = reported
+                .get("input_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or_default() as u64;
+            let output_tokens = reported
+                .get("output_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or_default() as u64;
+            usage.merge_max(TokenUsage {
+                input_tokens,
+                output_tokens,
+            });
+        }
+    }
+    let terminal = matches!(
+        event_type,
+        "response.completed" | "response.failed" | "response.incomplete"
+    );
+    if let Some(unmasker) = unmasker {
+        unmasker.unmask_json_event(&mut value);
+        if let Ok(serialized) = serde_json::to_string(&value) {
+            let mut output = String::new();
+            let mut replaced = false;
+            for line in text.split_inclusive('\n') {
+                let ending = if line.ends_with("\r\n") {
+                    "\r\n"
+                } else if line.ends_with('\n') {
+                    "\n"
+                } else {
+                    ""
+                };
+                let content = if ending.is_empty() {
+                    line
+                } else {
+                    &line[..line.len() - ending.len()]
+                };
+                if content.starts_with("data:") {
+                    if !replaced {
+                        output.push_str("data: ");
+                        output.push_str(&serialized);
+                        output.push_str(ending);
+                        replaced = true;
+                    }
+                    continue;
+                }
+                output.push_str(line);
+            }
+            return ProcessedEvent {
+                bytes: output.into_bytes(),
+                terminal,
+            };
+        }
+    }
+    ProcessedEvent {
+        bytes: event.to_vec(),
+        terminal,
+    }
+}
+
 fn is_terminal_event(protocol: Protocol, value: &Value) -> bool {
     match protocol {
         Protocol::Openai => false,

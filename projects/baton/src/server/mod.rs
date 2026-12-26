@@ -1,10 +1,15 @@
 pub mod admin;
+pub mod analytics;
 pub mod assets;
 pub mod auth;
 pub mod body;
 pub mod errors;
 pub mod gateway;
+pub mod models;
+pub mod providers;
 pub mod security;
+pub mod subscriptions;
+pub mod wiring;
 
 use crate::app::{AppState, RequestId};
 use crate::config::Protocol;
@@ -15,7 +20,7 @@ use axum::extract::{DefaultBodyLimit, Extension, State};
 use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post, put};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
@@ -23,14 +28,46 @@ use tokio::net::TcpListener;
 pub fn build_router(state: Arc<AppState>) -> Router {
     let admin = Router::new()
         .route("/state", get(admin::state_handler))
-        .route("/usage", get(admin::usage_handler))
+        .route("/usage", get(analytics::usage_handler))
+        .route("/diagnostics", get(analytics::diagnostics_handler))
+        .route("/config/export", get(analytics::export_handler))
         .route("/logs", get(admin::logs_handler))
-        .route("/models", get(admin::models_handler))
-        .route("/providers", get(admin::providers_handler))
+        .route("/models", get(models::models_handler).post(models::model_create))
+        .route("/models/discover", post(models::model_discover))
+        .route(
+            "/models/{id}",
+            put(models::model_update).delete(models::model_delete),
+        )
+        .route("/models/{id}/test", post(models::model_test))
+        .route("/providers", get(providers::providers_handler).post(providers::provider_create))
+        .route("/presets", get(providers::presets_handler))
+        .route("/providers/test", post(providers::provider_test))
+        .route(
+            "/providers/{id}",
+            put(providers::provider_update).delete(providers::provider_delete),
+        )
+        .route("/providers/{id}/key", delete(providers::provider_delete_key))
+        .route("/providers/{id}/duplicate", post(providers::provider_duplicate))
+        .route("/providers/{id}/test", post(providers::provider_test_saved))
         .route("/route-preview", post(admin::route_preview))
         .route("/mask-preview", post(admin::mask_preview))
         .route("/agent-config", post(admin::agent_config))
         .route("/config", get(admin::config_get).put(admin::config_put))
+        .route("/config/validate", post(admin::config_validate))
+        .route("/config/restore", post(admin::config_restore))
+        .route("/config/status", get(admin::config_status))
+        .route("/restart", post(admin::restart))
+        .route("/subscriptions/providers", get(subscriptions::providers_handler))
+        .route("/subscriptions/login/start", post(subscriptions::login_start))
+        .route("/subscriptions/login/status", get(subscriptions::login_status))
+        .route("/subscriptions/login/cancel", post(subscriptions::login_cancel))
+        .route("/subscriptions", get(subscriptions::list_subscriptions))
+        .route("/subscriptions/{id}/{action}", post(subscriptions::subscription_action))
+        .route("/wiring/detect", get(wiring::detect_handler))
+        .route("/wiring/config", post(wiring::config_handler))
+        .route("/wiring/verify", post(wiring::verify_handler))
+        .route("/wiring/apply", post(wiring::apply_handler))
+        .route("/wiring/restore", post(wiring::restore_handler))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_admin,
@@ -46,6 +83,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         )
         .nest("/api", admin)
         .route("/v1/chat/completions", post(gateway::openai_chat))
+        .route("/v1/responses", post(gateway::openai_responses))
         .route("/v1/messages", post(gateway::anthropic_messages))
         .route("/v1/models", get(gateway::openai_models))
         .route("/v1beta/models", get(gateway::gemini_models))
@@ -78,15 +116,42 @@ async fn healthz() -> Response {
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-async fn index_handler() -> Response {
+async fn index_handler(
+    State(state): State<Arc<AppState>>,
+    Extension(request_id): Extension<RequestId>,
+    uri: Uri,
+) -> Response {
     let Some((bytes, content_type)) = assets::index_html() else {
         return simple_error(StatusCode::INTERNAL_SERVER_ERROR, "ASSET_MISSING", "none");
     };
+    #[cfg(feature = "desktop-ui")]
+    let client_token = {
+        let token = uri
+            .query()
+            .into_iter()
+            .flat_map(|query| url::form_urlencoded::parse(query.as_bytes()))
+            .find(|(name, _)| name == "client_token")
+            .map(|(_, value)| value.into_owned());
+        match token {
+            Some(token) if !state.validate_client_token(&token) => {
+                return simple_error(StatusCode::FORBIDDEN, "CLIENT_ONLY", &request_id.0);
+            }
+            Some(token) => token,
+            None if crate::app::is_loopback_host(&state.listen_host) => String::new(),
+            None => return simple_error(StatusCode::FORBIDDEN, "CLIENT_ONLY", &request_id.0),
+        }
+    };
+    #[cfg(not(feature = "desktop-ui"))]
+    let client_token = {
+        let _ = (state, request_id, uri);
+        String::new()
+    };
+    let html = String::from_utf8_lossy(bytes).replace("__BATON_CLIENT_TOKEN__", &client_token);
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, content_type)
         .header(header::CACHE_CONTROL, "no-store")
-        .body(Body::from(bytes))
+        .body(Body::from(html))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 

@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub mod credential;
+pub mod presets;
 pub use credential::resolve_keyring_secret;
 pub use credential::{resolve_optional_secret, resolve_required_secret};
 
@@ -136,7 +137,11 @@ pub struct Config {
     #[serde(default)]
     pub model_aliases: BTreeMap<String, String>,
     #[serde(default)]
+    pub default_model: Option<String>,
+    #[serde(default)]
     pub upstreams: Vec<UpstreamConfig>,
+    #[serde(default)]
+    pub subscriptions: Vec<SubscriptionAccountConfig>,
     #[serde(default)]
     pub entitlements: Option<EntitlementsConfig>,
 }
@@ -153,7 +158,9 @@ impl Default for Config {
             storage: StorageConfig::default(),
             models: Vec::new(),
             model_aliases: BTreeMap::new(),
+            default_model: None,
             upstreams: Vec::new(),
+            subscriptions: Vec::new(),
             entitlements: None,
         }
     }
@@ -260,6 +267,15 @@ fn default_pool_idle_per_host() -> usize {
     8
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutingMode {
+    #[default]
+    PreferMembership,
+    PreferApi,
+    Manual,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct RoutingConfig {
@@ -273,6 +289,20 @@ pub struct RoutingConfig {
     pub default_timeout_ms: u64,
     #[serde(default)]
     pub require_entitlements: bool,
+    #[serde(default)]
+    pub mode: RoutingMode,
+    #[serde(default)]
+    pub allow_paid_fallback: bool,
+    #[serde(default = "default_true")]
+    pub session_affinity: bool,
+    #[serde(default = "default_session_affinity_ttl_ms")]
+    pub session_affinity_ttl_ms: u64,
+    #[serde(default)]
+    pub manual_upstream_id: Option<String>,
+}
+
+fn default_session_affinity_ttl_ms() -> u64 {
+    3_600_000
 }
 
 impl Default for RoutingConfig {
@@ -283,6 +313,11 @@ impl Default for RoutingConfig {
             failure_threshold: default_failure_threshold(),
             default_timeout_ms: default_upstream_timeout_ms(),
             require_entitlements: false,
+            mode: RoutingMode::default(),
+            allow_paid_fallback: false,
+            session_affinity: true,
+            session_affinity_ttl_ms: default_session_affinity_ttl_ms(),
+            manual_upstream_id: None,
         }
     }
 }
@@ -303,20 +338,45 @@ fn default_upstream_timeout_ms() -> u64 {
     30_000
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum PrivacyMode {
+    Off,
+    #[default]
+    Standard,
+    Custom,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CustomPrivacyRule {
+    pub kind: String,
+    pub pattern: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct PrivacyConfig {
     #[serde(default = "default_privacy_enabled")]
     pub enabled: bool,
     #[serde(default)]
+    pub mode: PrivacyMode,
+    #[serde(default)]
     pub external_rules_file: Option<PathBuf>,
+    #[serde(default)]
+    pub custom_rules: Vec<CustomPrivacyRule>,
+    #[serde(default = "default_true")]
+    pub mask_tool_arguments: bool,
 }
 
 impl Default for PrivacyConfig {
     fn default() -> Self {
         Self {
             enabled: default_privacy_enabled(),
+            mode: PrivacyMode::Standard,
             external_rules_file: None,
+            custom_rules: Vec::new(),
+            mask_tool_arguments: true,
         }
     }
 }
@@ -416,6 +476,8 @@ pub struct ModelConfig {
     pub display_name: Option<String>,
     #[serde(default)]
     pub capabilities: Vec<String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -453,6 +515,8 @@ fn default_account_weight() -> u32 {
 #[serde(deny_unknown_fields)]
 pub struct UpstreamConfig {
     pub id: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
     pub protocol: Protocol,
     #[serde(default)]
     pub base_url: Option<String>,
@@ -493,6 +557,18 @@ fn default_weight() -> u32 {
 
 fn default_health() -> HealthStatus {
     HealthStatus::Healthy
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SubscriptionAccountConfig {
+    pub id: String,
+    pub provider: String,
+    #[serde(default)]
+    pub email: Option<String>,
+    pub upstream_id: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -739,6 +815,7 @@ impl Config {
                 };
                 config.upstreams.push(UpstreamConfig {
                     id,
+                    display_name: None,
                     protocol: Protocol::Openai,
                     base_url,
                     models,
@@ -762,6 +839,9 @@ impl Config {
 
     pub fn normalized(mut self) -> Result<Self, ConfigError> {
         self.validate()?;
+        if self.privacy.mode == PrivacyMode::Off {
+            self.privacy.enabled = false;
+        }
         for upstream in &mut self.upstreams {
             if let Some(url) = &upstream.base_url {
                 upstream.base_url = Some(normalize_base_url(
@@ -929,6 +1009,35 @@ impl Config {
                 "must be between 1 and 600000",
             ));
         }
+        if !(60_000..=86_400_000).contains(&self.routing.session_affinity_ttl_ms) {
+            return Err(ConfigError::new(
+                "CONFIG_INVALID_VALUE",
+                "routing.session_affinity_ttl_ms",
+                "must be between 60000 and 86400000",
+            ));
+        }
+        if let Some(id) = &self.routing.manual_upstream_id {
+            validate_non_empty(id, "routing.manual_upstream_id")?;
+        }
+        if self.privacy.custom_rules.len() > 64 {
+            return Err(ConfigError::new(
+                "CONFIG_INVALID_VALUE",
+                "privacy.custom_rules",
+                "at most 64 custom rules are allowed",
+            ));
+        }
+        for (index, rule) in self.privacy.custom_rules.iter().enumerate() {
+            let path = format!("privacy.custom_rules[{index}]");
+            if rule.kind.is_empty()
+                || rule.kind.len() > 64
+                || !rule.kind.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+            {
+                return Err(ConfigError::new("CONFIG_INVALID_VALUE", format!("{path}.kind"), "invalid kind"));
+            }
+            if rule.pattern.is_empty() || rule.pattern.len() > 4096 {
+                return Err(ConfigError::new("CONFIG_INVALID_VALUE", format!("{path}.pattern"), "invalid pattern length"));
+            }
+        }
         if self
             .privacy
             .external_rules_file
@@ -1021,6 +1130,25 @@ impl Config {
                     format!("model_aliases.{alias}"),
                     "alias must differ from target",
                 ));
+            }
+        }
+
+        if let Some(default) = &self.default_model {
+            validate_non_empty(default, "default_model")?;
+        }
+        let mut model_ids = std::collections::BTreeSet::new();
+        for (index, model) in self.models.iter().enumerate() {
+            let path = format!("models[{index}]");
+            validate_non_empty(&model.id, &format!("{path}.id"))?;
+            if !model_ids.insert(model.id.clone()) {
+                return Err(ConfigError::new(
+                    "CONFIG_DUPLICATE_MODEL",
+                    format!("{path}.id"),
+                    "duplicate model id",
+                ));
+            }
+            for alias in &model.aliases {
+                validate_non_empty(alias, &format!("{path}.aliases"))?;
             }
         }
 
@@ -1147,6 +1275,9 @@ impl Config {
     pub fn effective_aliases(&self) -> BTreeMap<String, String> {
         let mut aliases = self.model_aliases.clone();
         for model in &self.models {
+            if !model.enabled {
+                continue;
+            }
             for alias in &model.aliases {
                 aliases
                     .entry(alias.clone())
@@ -1156,7 +1287,18 @@ impl Config {
         aliases
     }
 
+    pub fn is_model_disabled(&self, model: &str) -> bool {
+        self.models
+            .iter()
+            .any(|entry| entry.id == model && !entry.enabled)
+    }
+
     pub fn resolve_model<'a>(&'a self, requested: &'a str) -> String {
+        if requested == "default" {
+            if let Some(default) = &self.default_model {
+                return default.clone();
+            }
+        }
         let aliases = self.effective_aliases();
         match aliases.get(requested) {
             Some(target) => {
@@ -1176,6 +1318,9 @@ impl Config {
     pub fn all_models(&self) -> Vec<String> {
         let mut models = std::collections::BTreeSet::new();
         for model in &self.models {
+            if !model.enabled {
+                continue;
+            }
             models.insert(model.id.clone());
             for alias in &model.aliases {
                 models.insert(alias.clone());
@@ -1184,6 +1329,10 @@ impl Config {
         for (alias, target) in &self.model_aliases {
             models.insert(alias.clone());
             models.insert(target.clone());
+        }
+        if let Some(default) = &self.default_model {
+            models.insert("default".to_string());
+            models.insert(default.clone());
         }
         for upstream in &self.upstreams {
             for model in &upstream.models {

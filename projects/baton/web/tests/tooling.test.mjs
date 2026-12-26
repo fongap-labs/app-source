@@ -176,6 +176,8 @@ test("source manifests keep placeholder versions and central builds inject the r
   assert.equal(rootPackage.version, "0.0.0");
   assert.equal(consolePackage.version, "0.0.0");
   assert.match(cargoToml, /^version = "0\.0\.0"$/m);
+  assert.match(cargoToml, /^desktop-ui = \[.*"dep:wry".*\]$/m);
+  assert.match(readFileSync(join(productRoot, "scripts", "build-helpers.mjs"), "utf8"), /"--features", "desktop-ui"/);
   assert.match(readFileSync(join(productRoot, "build.rs"), "utf8"), /BATON_VERSION/);
   assert.match(readFileSync(join(productRoot, "scripts", "build-desktop.mjs"), "utf8"), /BATON_VERSION|buildBinary\(productRoot, target, version\)/);
 });

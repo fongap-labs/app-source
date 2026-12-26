@@ -110,6 +110,10 @@ pub struct RequestLog {
     pub output_tokens: u64,
     pub stream: bool,
     pub error_code: Option<String>,
+    #[serde(default)]
+    pub client: Option<String>,
+    #[serde(default)]
+    pub account: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -142,6 +146,18 @@ pub struct UsageSummary {
 
 impl Ledger {
     pub fn record_request(&mut self, log: RequestLog, max_logs: usize) {
+        self.record_request_with_meta(log, None, None, max_logs);
+    }
+
+    pub fn record_request_with_meta(
+        &mut self,
+        mut log: RequestLog,
+        client: Option<String>,
+        account: Option<String>,
+        max_logs: usize,
+    ) {
+        log.client = client;
+        log.account = account;
         self.totals.requests = self.totals.requests.saturating_add(1);
         if log.status >= 200 && log.status < 400 && log.error_code.is_none() {
             self.totals.successes = self.totals.successes.saturating_add(1);
@@ -193,6 +209,8 @@ fn sanitize_log(mut log: RequestLog) -> RequestLog {
     log.model = log.model.map(|value| sanitize_short(&value, 200));
     log.provider = log.provider.map(|value| sanitize_short(&value, 64));
     log.error_code = log.error_code.map(|value| sanitize_short(&value, 64));
+    log.client = log.client.map(|value| sanitize_short(&value, 64));
+    log.account = log.account.map(|value| sanitize_short(&value, 64));
     log
 }
 

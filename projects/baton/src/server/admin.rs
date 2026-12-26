@@ -1,6 +1,8 @@
-use crate::app::{AppState, RequestId, is_loopback_host};
-use crate::config::{APP_VERSION, Config};
+use crate::app::{AppState, RequestId, RuntimeState, is_loopback_host};
+use crate::config::{APP_VERSION, Config, ConfigError, preflight_keyring_credentials};
 use crate::core::routing::RuntimeRouter;
+use crate::forward::UpstreamTransport;
+use crate::privacy::PrivacyEngine;
 use crate::server::body::{BodyError, is_json_content_type, read_limited};
 use crate::server::errors::simple_error;
 use crate::storage::save_config_atomic;
@@ -11,8 +13,11 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
+use std::process::Command;
 use std::sync::Arc;
-use std::time::Instant;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+use tokio::sync::Semaphore;
 use tracing::warn;
 
 pub async fn session_status(
@@ -71,7 +76,7 @@ pub async fn login(
         .unwrap_or_else(|error| error.into_inner())
         .record_success();
     let session = state.issue_session();
-    let secure = if state.config.server.secure_cookies {
+    let secure = if state.runtime().config.server.secure_cookies {
         "; Secure"
     } else {
         ""
@@ -99,7 +104,7 @@ pub async fn logout(
     if let Some(token) = cookie {
         state.revoke_session(&token);
     }
-    let secure = if state.config.server.secure_cookies {
+    let secure = if state.runtime().config.server.secure_cookies {
         "; Secure"
     } else {
         ""
@@ -117,15 +122,15 @@ pub async fn state_handler(
     Extension(_request_id): Extension<RequestId>,
 ) -> Response {
     let now = Instant::now();
-    let upstreams = state.router.upstream_health_snapshot(&state.config, now);
-    let models = model_catalog(&state.config);
-    let aliases = state.config.effective_aliases();
+    let upstreams = state.router.upstream_health_snapshot(&state.runtime().config, now);
+    let models = model_catalog(&state.runtime().config);
+    let aliases = state.runtime().config.effective_aliases();
     let ledger_totals = state
         .ledger
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .summary(0);
-    let entitlements = match &state.config.entitlements {
+    let entitlements = match &state.runtime().config.entitlements {
         Some(entitlements) => json!({
             "configured": true,
             "member": {
@@ -136,7 +141,7 @@ pub async fn state_handler(
                 "id": id,
                 "capabilities": plan.capabilities,
             })).collect::<Vec<_>>(),
-            "capabilities": RuntimeRouter::resolve_entitlements(&state.config),
+            "capabilities": RuntimeRouter::resolve_entitlements(&state.runtime().config),
         }),
         None => json!({
             "configured": false,
@@ -147,7 +152,7 @@ pub async fn state_handler(
     };
     let payload = json!({
         "version": APP_VERSION,
-        "configured": state.configured,
+        "configured": state.is_configured(),
         "uptime_ms": state.started.elapsed().as_millis() as u64,
         "listen": {
             "host": state.listen_host,
@@ -156,24 +161,37 @@ pub async fn state_handler(
         },
         "gatewayUrl": state.gateway_url,
         "privacy": {
-            "enabled": state.config.privacy.enabled,
-            "rulesVersion": state.privacy.version(),
-            "rulesCount": state.privacy.rule_count(),
-            "warning": state.privacy_warning,
+            "enabled": state.runtime().config.privacy.enabled,
+            "mode": state.runtime().config.privacy.mode,
+            "rulesVersion": state.runtime().privacy.version(),
+            "rulesCount": state.runtime().privacy.rule_count(),
+            "customRulesCount": state.runtime().config.privacy.custom_rules.len(),
+            "maskToolArguments": state.runtime().config.privacy.mask_tool_arguments,
+            "warning": state.runtime().privacy_warning
+                .clone()
+                .or_else(|| {
+                    if state.runtime().config.privacy.enabled
+                        && !state.runtime().config.privacy.mask_tool_arguments
+                    {
+                        Some("工具参数未脱敏以保证执行安全".to_string())
+                    } else {
+                        None
+                    }
+                }),
         },
         "upstreams": upstreams,
         "models": models,
         "aliases": aliases,
-        "routing": state.config.routing,
-        "limits": state.config.limits,
+        "routing": state.runtime().config.routing,
+        "limits": state.runtime().config.limits,
         "network": {
-            "proxyConfigured": state.config.network.proxy.is_some(),
-            "customCaConfigured": state.config.network.custom_ca_file.is_some(),
-            "connectTimeoutMs": state.config.network.connect_timeout_ms,
-            "poolIdlePerHost": state.config.network.pool_idle_per_host,
+            "proxyConfigured": state.runtime().config.network.proxy.is_some(),
+            "customCaConfigured": state.runtime().config.network.custom_ca_file.is_some(),
+            "connectTimeoutMs": state.runtime().config.network.connect_timeout_ms,
+            "poolIdlePerHost": state.runtime().config.network.pool_idle_per_host,
         },
         "storage": {
-            "persistUsage": state.config.storage.persist_usage,
+            "persistUsage": state.runtime().config.storage.persist_usage,
             "dataDirConfigured": true,
         },
         "entitlements": entitlements,
@@ -182,7 +200,7 @@ pub async fn state_handler(
             "providers": ledger_totals.providers,
         },
         "server": {
-            "secureCookies": state.config.server.secure_cookies,
+            "secureCookies": state.runtime().config.server.secure_cookies,
         },
     });
     axum::Json(payload).into_response()
@@ -205,12 +223,12 @@ pub async fn logs_handler(
     Extension(_request_id): Extension<RequestId>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    let default_limit = state.config.limits.max_logs.min(100);
+    let default_limit = state.runtime().config.limits.max_logs.min(100);
     let limit = query
         .get("limit")
         .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(default_limit)
-        .clamp(1, state.config.limits.max_logs);
+        .clamp(1, state.runtime().config.limits.max_logs);
     let summary = state
         .ledger
         .lock()
@@ -224,20 +242,10 @@ pub async fn models_handler(
     Extension(_request_id): Extension<RequestId>,
 ) -> Response {
     axum::Json(json!({
-        "models": model_catalog(&state.config),
-        "aliases": state.config.effective_aliases(),
+        "models": model_catalog(&state.runtime().config),
+        "aliases": state.runtime().config.effective_aliases(),
     }))
     .into_response()
-}
-
-pub async fn providers_handler(
-    State(state): State<Arc<AppState>>,
-    Extension(_request_id): Extension<RequestId>,
-) -> Response {
-    let upstreams = state
-        .router
-        .upstream_health_snapshot(&state.config, Instant::now());
-    axum::Json(json!({"providers": upstreams})).into_response()
 }
 
 pub async fn route_preview(
@@ -246,7 +254,7 @@ pub async fn route_preview(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    if !state.configured {
+    if !state.is_configured() {
         return simple_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "GATEWAY_NOT_CONFIGURED",
@@ -265,10 +273,14 @@ pub async fn route_preview(
     else {
         return simple_error(StatusCode::BAD_REQUEST, "INVALID_MODEL", &request_id.0);
     };
-    if model.is_empty() || model.chars().count() > state.config.limits.max_model_chars {
+    if model.is_empty() || model.chars().count() > state.runtime().config.limits.max_model_chars {
         return simple_error(StatusCode::BAD_REQUEST, "INVALID_MODEL", &request_id.0);
     }
-    let decision = state.router.route_preview(&state.config, model);
+    let decision = state.router.route_preview(
+        &state.runtime().config,
+        model,
+        value.get("sessionId").and_then(Value::as_str),
+    );
     axum::Json(decision).into_response()
 }
 
@@ -286,10 +298,10 @@ pub async fn mask_preview(
     let Some(text) = value.get("text").and_then(|entry| entry.as_str()) else {
         return simple_error(StatusCode::BAD_REQUEST, "INVALID_TEXT", &request_id.0);
     };
-    if text.is_empty() || text.chars().count() > state.config.limits.max_mask_preview_chars {
+    if text.is_empty() || text.chars().count() > state.runtime().config.limits.max_mask_preview_chars {
         return simple_error(StatusCode::BAD_REQUEST, "INVALID_TEXT", &request_id.0);
     }
-    let mut masker = state.privacy.masker();
+    let mut masker = state.runtime().privacy.masker();
     match masker.mask_text(text) {
         Ok(masked) => {
             axum::Json(json!({"masked": masked, "stats": masker.stats()})).into_response()
@@ -352,9 +364,42 @@ pub async fn config_get(
     State(state): State<Arc<AppState>>,
     Extension(_request_id): Extension<RequestId>,
 ) -> Response {
-    let value = serde_json::to_value(&state.config).unwrap_or_else(|_| json!({}));
-    axum::Json(json!({"config": value, "pathConfigured": state.config_path.is_some()}))
-        .into_response()
+    let running = serde_json::to_value(&state.runtime().config).unwrap_or_else(|_| json!({}));
+    let saved = match &state.config_path {
+        Some(path) if path.exists() => match Config::load_from_path(path) {
+            Ok(config) => serde_json::to_value(&config).unwrap_or_else(|_| running.clone()),
+            Err(_) => running.clone(),
+        },
+        _ => running.clone(),
+    };
+    axum::Json(json!({
+        "config": saved,
+        "runningConfig": running,
+        "pathConfigured": state.config_path.is_some(),
+        "revision": state.config_revision(),
+    }))
+    .into_response()
+}
+
+pub async fn config_validate(
+    State(state): State<Arc<AppState>>,
+    Extension(request_id): Extension<RequestId>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    let value =
+        match parse_admin_json(&headers, body, state.max_request_bytes(), &request_id.0).await {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
+    match validate_config_value(value) {
+        Ok(_) => axum::Json(json!({"valid": true})).into_response(),
+        Err(error) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            axum::Json(json!({"valid": false, "error": error})),
+        )
+            .into_response(),
+    }
 }
 
 pub async fn config_put(
@@ -363,16 +408,60 @@ pub async fn config_put(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let Some(path) = state.config_path.clone() else {
-        return simple_error(StatusCode::CONFLICT, "CONFIG_PATH_REQUIRED", &request_id.0);
-    };
     let value =
         match parse_admin_json(&headers, body, state.max_request_bytes(), &request_id.0).await {
             Ok(value) => value,
             Err(response) => return response,
         };
-    let config = match Config::from_value(value) {
+    let base_revision = parse_base_revision(&headers, &value);
+    let mut config_value = value;
+    if let Some(object) = config_value.as_object_mut() {
+        object.remove("baseRevision");
+    }
+    let config = match validate_config_value(config_value) {
         Ok(config) => config,
+        Err(error) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                axum::Json(json!({
+                    "code": "INVALID_CONFIG",
+                    "error": error,
+                    "request_id": request_id.0,
+                })),
+            )
+                .into_response();
+        }
+    };
+    match commit_config(&state, config, base_revision, &request_id.0) {
+        Ok(payload) => axum::Json(payload).into_response(),
+        Err((status, payload)) => (status, axum::Json(payload)).into_response(),
+    }
+}
+
+pub async fn config_restore(
+    State(state): State<Arc<AppState>>,
+    Extension(request_id): Extension<RequestId>,
+) -> Response {
+    let Some(path) = state.config_path.clone() else {
+        return simple_error(StatusCode::CONFLICT, "CONFIG_PATH_REQUIRED", &request_id.0);
+    };
+    let backup = path.with_extension("json.bak");
+    let mut revision = state
+        .config_guard
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let raw = match std::fs::read(&backup) {
+        Ok(raw) => raw,
+        Err(_) => {
+            return simple_error(
+                StatusCode::NOT_FOUND,
+                "CONFIG_BACKUP_MISSING",
+                &request_id.0,
+            );
+        }
+    };
+    let value: Value = match serde_json::from_slice(&raw) {
+        Ok(value) => value,
         Err(_) => {
             return simple_error(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -381,7 +470,35 @@ pub async fn config_put(
             );
         }
     };
-    let raw = match serde_json::to_vec_pretty(&config) {
+    let config = match validate_config_value(value) {
+        Ok(config) => config,
+        Err(error) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                axum::Json(json!({
+                    "code": "INVALID_CONFIG",
+                    "error": error,
+                    "request_id": request_id.0,
+                })),
+            )
+                .into_response();
+        }
+    };
+    let apply = match prepare_config_apply(&state, &config) {
+        Ok(apply) => apply,
+        Err(error) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                axum::Json(json!({
+                    "code": "INVALID_CONFIG",
+                    "error": error,
+                    "request_id": request_id.0,
+                })),
+            )
+                .into_response();
+        }
+    };
+    let restored = match serde_json::to_vec_pretty(&config) {
         Ok(raw) => raw,
         Err(_) => {
             return simple_error(
@@ -391,18 +508,286 @@ pub async fn config_put(
             );
         }
     };
-    if let Err(error) = save_config_atomic(&path, &raw) {
-        warn!(%error, "failed to save configuration");
+    if let Err(error) = save_config_atomic(&path, &restored) {
+        warn!(%error, "failed to restore configuration");
         return simple_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "CONFIG_SAVE_FAILED",
             &request_id.0,
         );
     }
-    axum::Json(json!({"saved": true, "applied": false, "restartRequired": true})).into_response()
+    let restart_reason = apply.restart_reason();
+    let restart_required = restart_reason.is_some();
+    if !restart_required {
+        commit_config_apply(&state, apply);
+    }
+    *revision += 1;
+    axum::Json(json!({
+        "saved": true,
+        "restored": true,
+        "applied": !restart_required,
+        "restartRequired": restart_required,
+        "restartReason": restart_reason,
+        "revision": *revision,
+    }))
+    .into_response()
 }
 
-fn model_catalog(config: &Config) -> Vec<Value> {
+pub async fn restart(
+    State(state): State<Arc<AppState>>,
+    Extension(request_id): Extension<RequestId>,
+) -> Response {
+    let container = std::env::var("BATON_DELIVERY").ok().as_deref() == Some("docker")
+        || std::path::Path::new("/.dockerenv").exists();
+    if container {
+        return (
+            StatusCode::CONFLICT,
+            axum::Json(json!({
+                "code": "CONTAINER_RESTART_REQUIRED",
+                "message": "Restart the Docker container to apply this configuration.",
+                "request_id": request_id.0,
+            })),
+        )
+            .into_response();
+    }
+    let executable = match std::env::current_exe() {
+        Ok(path) => path,
+        Err(_) => {
+            return simple_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "RESTART_FAILED",
+                &request_id.0,
+            );
+        }
+    };
+    let mut command = Command::new(executable);
+    command.env("BATON_RESTART", "1");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(config_path) = &state.config_path {
+        if !args.iter().any(|arg| arg == "--config") {
+            command.arg("--config").arg(config_path);
+        }
+    }
+    command.args(args);
+    if command.spawn().is_err() {
+        return simple_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "RESTART_FAILED",
+            &request_id.0,
+        );
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    std::process::exit(0);
+}
+
+fn validate_config_value(value: Value) -> Result<Config, Value> {
+    let config = Config::from_value(value.clone()).map_err(|error| config_error_json(&error))?;
+    preflight_keyring_credentials(&config).map_err(|error| {
+        json!({
+            "code": "CONFIG_CREDENTIAL_UNAVAILABLE",
+            "path": "config",
+            "message": error.to_string(),
+        })
+    })?;
+    Ok(config)
+}
+
+fn config_error_json(error: &crate::config::ConfigError) -> Value {
+    json!({
+        "code": error.code,
+        "path": error.path,
+        "message": error.message,
+    })
+}
+
+fn parse_base_revision(headers: &HeaderMap, value: &Value) -> Option<u64> {
+    if let Some(header) = headers.get("if-match").and_then(|entry| entry.to_str().ok()) {
+        if let Some(revision) = header.trim().trim_matches('"').parse::<u64>().ok() {
+            return Some(revision);
+        }
+    }
+    value.get("baseRevision").and_then(Value::as_u64)
+}
+
+pub async fn config_status(
+    State(state): State<Arc<AppState>>,
+    Extension(_request_id): Extension<RequestId>,
+) -> Response {
+    let runtime = state.runtime();
+    let saved = state.config_path.as_ref().and_then(|path| {
+        if path.exists() {
+            Config::load_from_path(path).ok()
+        } else {
+            None
+        }
+    });
+    let applied = saved.as_ref() == Some(&runtime.config);
+    let restart_fields = saved
+        .as_ref()
+        .map(|config| restart_required_fields(&runtime.config, config))
+        .unwrap_or_default();
+    axum::Json(json!({
+        "saved": saved.is_some(),
+        "applied": applied,
+        "restartRequired": !restart_fields.is_empty(),
+        "restartFields": restart_fields,
+        "revision": state.config_revision(),
+        "configPath": state.config_path.as_ref().map(|path| path.display().to_string()),
+    }))
+    .into_response()
+}
+
+struct ConfigApply {
+    runtime: RuntimeState,
+    restart_fields: Vec<&'static str>,
+}
+
+impl ConfigApply {
+    fn restart_required(&self) -> bool {
+        !self.restart_fields.is_empty()
+    }
+
+    fn restart_reason(&self) -> Option<&'static str> {
+        if self.restart_required() {
+            Some("LISTEN_OR_CREDENTIAL_CHANGE")
+        } else {
+            None
+        }
+    }
+}
+
+fn restart_required_fields(old: &Config, new: &Config) -> Vec<&'static str> {
+    let mut fields = Vec::new();
+    if old.server.host != new.server.host {
+        fields.push("server.host");
+    }
+    if old.server.port != new.server.port {
+        fields.push("server.port");
+    }
+    if old.server.admin_token_env != new.server.admin_token_env
+        || old.server.admin_token_file != new.server.admin_token_file
+        || old.server.admin_token_keyring_service != new.server.admin_token_keyring_service
+        || old.server.admin_token_keyring_account != new.server.admin_token_keyring_account
+    {
+        fields.push("server.admin_token");
+    }
+    if old.server.gateway_key_env != new.server.gateway_key_env
+        || old.server.gateway_key_file != new.server.gateway_key_file
+        || old.server.gateway_key_keyring_service != new.server.gateway_key_keyring_service
+        || old.server.gateway_key_keyring_account != new.server.gateway_key_keyring_account
+    {
+        fields.push("server.gateway_key");
+    }
+    if old.limits.max_request_bytes != new.limits.max_request_bytes {
+        fields.push("limits.max_request_bytes");
+    }
+    if old.storage.data_dir != new.storage.data_dir {
+        fields.push("storage.data_dir");
+    }
+    fields
+}
+
+fn prepare_config_apply(state: &AppState, config: &Config) -> Result<ConfigApply, Value> {
+    let current = state.runtime();
+    let restart_fields = restart_required_fields(&current.config, config);
+    let transport = UpstreamTransport::build(config)
+        .map_err(|error| config_error_json(&ConfigError::new("CONFIG_TRANSPORT_INVALID", "network", error)))?;
+    let (privacy, privacy_warning) =
+        PrivacyEngine::load(&config.privacy, config.limits.max_mask_entries);
+    Ok(ConfigApply {
+        runtime: RuntimeState {
+            config: config.clone(),
+            privacy,
+            privacy_warning,
+            transport: Arc::new(transport),
+            concurrency: Arc::new(Semaphore::new(config.limits.max_concurrent_requests)),
+        },
+        restart_fields,
+    })
+}
+
+fn commit_config_apply(state: &AppState, apply: ConfigApply) {
+    let has_sources = apply.runtime.config.upstreams.iter().any(|upstream| upstream.enabled)
+        || !apply.runtime.config.subscriptions.is_empty();
+    state.configured.store(has_sources, Ordering::Release);
+    state.commit_runtime(apply.runtime);
+}
+
+pub(crate) fn commit_config(
+    state: &Arc<AppState>,
+    mut config: Config,
+    base_revision: Option<u64>,
+    request_id: &str,
+) -> Result<Value, (StatusCode, Value)> {
+    let Some(path) = state.config_path.clone() else {
+        return Err((
+            StatusCode::CONFLICT,
+            json!({"code": "CONFIG_PATH_REQUIRED", "request_id": request_id}),
+        ));
+    };
+    let mut revision = state
+        .config_guard
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if let Some(expected) = base_revision {
+        if expected != *revision {
+            return Err((
+                StatusCode::CONFLICT,
+                json!({
+                    "code": "CONFIG_CONFLICT",
+                    "currentRevision": *revision,
+                    "request_id": request_id,
+                }),
+            ));
+        }
+    }
+    config = validate_config_value(serde_json::to_value(&config).map_err(|_| {
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"code": "INVALID_CONFIG", "request_id": request_id}),
+        )
+    })?)
+    .map_err(|error| {
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"code": "INVALID_CONFIG", "error": error, "request_id": request_id}),
+        )
+    })?;
+    let apply = prepare_config_apply(state, &config).map_err(|error| {
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"code": "INVALID_CONFIG", "error": error, "request_id": request_id}),
+        )
+    })?;
+    let raw = serde_json::to_vec_pretty(&config).map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"code": "INTERNAL_ERROR", "request_id": request_id}),
+        )
+    })?;
+    if let Err(error) = save_config_atomic(&path, &raw) {
+        warn!(%error, "failed to save configuration");
+        return Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"code": "CONFIG_SAVE_FAILED", "request_id": request_id}),
+        ));
+    }
+    let restart_reason = apply.restart_reason();
+    let restart_required = restart_reason.is_some();
+    if !restart_required {
+        commit_config_apply(state, apply);
+    }
+    *revision += 1;
+    Ok(json!({
+        "saved": true,
+        "applied": !restart_required,
+        "restartRequired": restart_required,
+        "restartReason": restart_reason,
+        "revision": *revision,
+    }))
+}
+
+pub(crate) fn model_catalog(config: &Config) -> Vec<Value> {
     let mut models: BTreeMap<String, Value> = BTreeMap::new();
     for upstream in &config.upstreams {
         for model in &upstream.models {
@@ -484,7 +869,7 @@ fn model_catalog(config: &Config) -> Vec<Value> {
     models.into_values().collect()
 }
 
-async fn parse_admin_json(
+pub(crate) async fn parse_admin_json(
     headers: &HeaderMap,
     body: Body,
     max_bytes: usize,

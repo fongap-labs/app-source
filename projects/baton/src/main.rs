@@ -1,7 +1,11 @@
 #![allow(clippy::collapsible_if)]
+#![cfg_attr(
+    all(windows, feature = "desktop-ui", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
 
 use baton::app::AppState;
-use baton::config::{APP_VERSION, Config, ENV_LOG, ENV_PORT};
+use baton::config::{APP_VERSION, Config, ENV_CONFIG, ENV_LOG, ENV_PORT, LEGACY_ENV_CONFIG};
 use baton::desktop::{
     AutostartSpec, acquire_instance_lock, install_autostart, uninstall_autostart,
 };
@@ -209,27 +213,44 @@ fn main() {
         return;
     }
     let tray_enabled = cli.tray.unwrap_or_else(baton::tray::default_enabled);
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[cfg(all(
+        any(target_os = "windows", target_os = "macos"),
+        feature = "desktop-ui"
+    ))]
     if tray_enabled {
         let port_slot = Arc::new(AtomicU16::new(0));
         let server_slot = Arc::clone(&port_slot);
         let server_cli = cli;
-        std::thread::Builder::new()
+        let (startup_tx, startup_rx) = std::sync::mpsc::sync_channel(1);
+        let server_thread = std::thread::Builder::new()
             .name("baton-server".to_string())
             .spawn(move || {
                 let runtime = tokio::runtime::Builder::new_multi_thread()
                     .enable_all()
                     .build()
                     .expect("tokio runtime");
-                runtime.block_on(run_server(server_cli, Some(server_slot)));
+                runtime.block_on(run_server(server_cli, Some(server_slot), Some(startup_tx)));
             })
             .expect("spawn server thread");
-        if let Err(error) = baton::tray::run_native_tray(port_slot) {
-            eprintln!("{error}");
-            std::process::exit(1);
+        match startup_rx.recv() {
+            Ok((port, client_token)) => {
+                if let Err(error) = baton::tray::run_native_client(port, &client_token) {
+                    eprintln!("{error}");
+                    let _ = server_thread.join();
+                }
+            }
+            Err(error) => {
+                eprintln!("desktop client startup failed: {error}");
+                let _ = server_thread.join();
+            }
         }
         return;
     }
+    #[cfg(all(
+        any(target_os = "windows", target_os = "macos"),
+        not(feature = "desktop-ui")
+    ))]
+    let _ = tray_enabled;
     #[cfg(target_os = "linux")]
     let tray_port = if tray_enabled {
         Some(Arc::new(AtomicU16::new(0)))
@@ -242,21 +263,37 @@ fn main() {
         .enable_all()
         .build()
         .expect("tokio runtime");
-    runtime.block_on(run_server(cli, tray_port));
+    runtime.block_on(run_server(cli, tray_port, None));
 }
 
-async fn run_server(cli: Cli, tray_port: Option<Arc<AtomicU16>>) {
+async fn run_server(
+    cli: Cli,
+    tray_port: Option<Arc<AtomicU16>>,
+    client_startup: Option<std::sync::mpsc::SyncSender<(u16, String)>>,
+) {
+    #[cfg(not(feature = "desktop-ui"))]
+    let _ = client_startup;
+    let explicit_config = cli.config.is_some()
+        || [ENV_CONFIG, LEGACY_ENV_CONFIG].iter().any(|name| {
+            std::env::var(name)
+                .ok()
+                .is_some_and(|value| !value.trim().is_empty())
+        });
     let config_path = AppState::resolve_path(cli.config.clone());
-    let configured = config_path.is_some();
+    let configured = config_path.as_ref().is_some_and(|path| path.exists());
     let config = match &config_path {
-        Some(path) => match Config::load_from_path(path) {
+        Some(path) if path.exists() => match Config::load_from_path(path) {
             Ok(config) => config,
             Err(error) => {
                 eprintln!("{error}");
                 std::process::exit(64);
             }
         },
-        None => match Config::default().normalized() {
+        Some(path) if explicit_config => {
+            eprintln!("CONFIG_READ_FAILED at {}: configuration file not found", path.display());
+            std::process::exit(64);
+        }
+        _ => match Config::default().normalized() {
             Ok(config) => config,
             Err(error) => {
                 eprintln!("{error}");
@@ -272,13 +309,24 @@ async fn run_server(cli: Cli, tray_port: Option<Arc<AtomicU16>>) {
             std::process::exit(73);
         }
     };
-    let listener = match TcpListener::bind((host.as_str(), port)).await {
-        Ok(listener) => listener,
-        Err(error) => {
-            eprintln!("unable to bind {host}:{port}: {error}");
-            std::process::exit(65);
+    let retry_bind = std::env::var("BATON_RESTART").ok().as_deref() == Some("1");
+    let mut listener = None;
+    for attempt in 0..if retry_bind { 15 } else { 1 } {
+        match TcpListener::bind((host.as_str(), port)).await {
+            Ok(bound) => {
+                listener = Some(bound);
+                break;
+            }
+            Err(_) if retry_bind && attempt < 14 => {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+            Err(error) => {
+                eprintln!("unable to bind {host}:{port}: {error}");
+                std::process::exit(65);
+            }
         }
-    };
+    }
+    let listener = listener.expect("listener bound");
     let actual_port = match listener.local_addr() {
         Ok(address) => address.port(),
         Err(error) => {
@@ -289,8 +337,11 @@ async fn run_server(cli: Cli, tray_port: Option<Arc<AtomicU16>>) {
     if let Some(slot) = &tray_port {
         slot.store(actual_port, Ordering::SeqCst);
         #[cfg(target_os = "linux")]
-        if let Err(error) = baton::tray::spawn_tray(Arc::clone(slot)).await {
-            tracing::warn!(%error, "system tray unavailable");
+        {
+            #[cfg(not(feature = "desktop-ui"))]
+            if let Err(error) = baton::tray::spawn_tray(Arc::clone(slot)).await {
+                tracing::warn!(%error, "system tray unavailable");
+            }
         }
     }
     let state = match AppState::build(config, config_path, configured, host.clone(), actual_port) {
@@ -300,6 +351,22 @@ async fn run_server(cli: Cli, tray_port: Option<Arc<AtomicU16>>) {
             std::process::exit(64);
         }
     };
+    #[cfg(feature = "desktop-ui")]
+    if let Some(startup) = client_startup {
+        let _ = startup.send((actual_port, state.client_token.clone()));
+    }
+    #[cfg(all(target_os = "linux", feature = "desktop-ui"))]
+    if let Some(slot) = &tray_port {
+        match baton::desktop_ui::spawn(actual_port, state.client_token.clone()) {
+            Ok(proxy) => match baton::tray::spawn_tray(Arc::clone(slot), proxy.clone()).await {
+                Ok(()) => {
+                    let _ = proxy.send_event(baton::desktop_ui::ClientEvent::TrayAvailable(true));
+                }
+                Err(error) => tracing::warn!(%error, "system tray unavailable"),
+            },
+            Err(error) => tracing::warn!(%error, "Baton client window unavailable"),
+        }
+    }
     println!("Baton listening on http://{host}:{actual_port}");
     tracing::info!(host = %host, port = actual_port, configured, version = APP_VERSION, "baton listening");
     if let Err(error) = server::serve(listener, state).await {

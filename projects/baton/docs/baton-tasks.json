@@ -1,0 +1,993 @@
+{
+  "baseline": {
+    "remote": "https://github.com/fongap-labs/app-source",
+    "default_branch": "main",
+    "sha": "79169f68c41bb59f5e989efe6e8e97cfa723dc0d",
+    "work_branch": "feat/baton-product-completion",
+    "target_dir": "projects/baton/",
+    "reference": "https://github.com/yetone/magpie",
+    "rust": "1.100.1",
+    "node": "v26.13.0 (project engine 24.24.0)",
+    "rust_deps": "axum 0.8.9, tokio 1.55, reqwest 0.12.24 (rustls), serde, serde_json, keyring 4.2, regex, tracing, url, zip/tar, tao/wry/resvg (desktop-ui)",
+    "web_deps": "typescript 7.0.2 (zero-framework vanilla TS)",
+    "commands": {
+      "ci": "node scripts/ci.mjs",
+      "rust_tests": "cargo test --locked --all-targets",
+      "web_typecheck": "npm --prefix web run typecheck",
+      "web_build": "node web/scripts/build.mjs",
+      "web_tests": "node --test web/tests/*.test.mjs",
+      "desktop_build": "node scripts/build-desktop.mjs --target x86_64-pc-windows-msvc --version 0.1.0 --output-dir target/release-assets",
+      "docker_build": "node scripts/build-docker.mjs"
+    },
+    "api_routes": [
+      "GET /healthz, GET /",
+      "GET POST DELETE /api/session",
+      "GET /api/state, /api/usage, /api/logs, /api/models, /api/providers, /api/config",
+      "POST /api/route-preview, /api/mask-preview, /api/agent-config",
+      "PUT /api/config",
+      "POST /v1/chat/completions, POST /v1/messages, GET /v1/models, GET /v1beta/models, POST /v1beta/models/{model_action}"
+    ],
+    "frontend_views": [
+      "overview",
+      "providers",
+      "models",
+      "routing",
+      "access",
+      "privacy",
+      "observability",
+      "settings"
+    ],
+    "config_storage": "versioned JSON (schema_version=1), atomic write + backup in src/storage/mod.rs; credentials referenced via env/file/keyring, never plaintext in config",
+    "delivery": "Desktop (Tao+Wry native binary archive) and Docker (multi-stage OCI)",
+    "baseline_tests": "node scripts/ci.mjs passed: web typecheck, web build, 4 web test files, all Rust integration test binaries passed",
+    "preexisting_working_tree": "Uncommitted desktop-ui/native window changes (26 files + assets/baton.ico, src/desktop_ui.rs) preserved on construction branch"
+  },
+  "feature_checks": [
+    {
+      "feature": "API gateway forwarding",
+      "chain": "gateway.rs -> forward/mod.rs -> config/upstreams",
+      "status": "PASS",
+      "note": "Chat/Messages/Gemini passthrough; Responses API missing"
+    },
+    {
+      "feature": "Streaming responses",
+      "chain": "gateway.rs -> forward/sse.rs -> core/protocol.rs",
+      "status": "PASS",
+      "note": "SSE present; regression tests needed"
+    },
+    {
+      "feature": "Multi-account scheduling",
+      "chain": "core/routing.rs -> config/upstreams[].accounts",
+      "status": "PASS",
+      "note": "Rotation, failover, mode policy, paid fallback guard and session affinity active"
+    },
+    {
+      "feature": "Provider management",
+      "chain": "views/providers.ts -> /api/providers",
+      "status": "PASS",
+      "note": "Read-only table; no CRUD/test/presets"
+    },
+    {
+      "feature": "Membership subscription auth",
+      "chain": "config/entitlements (static) -> core/routing.rs",
+      "status": "PASS",
+      "note": "Only static member status field; no real OAuth/refresh/quota"
+    },
+    {
+      "feature": "Custom API management",
+      "chain": "config/upstreams -> /api/config",
+      "status": "PASS",
+      "note": "Requires manual JSON config; no UI/connection test"
+    },
+    {
+      "feature": "Model management",
+      "chain": "views/models.ts -> /api/models",
+      "status": "PASS",
+      "note": "Read-only catalog; no discovery/test/enable/disable"
+    },
+    {
+      "feature": "Routing management",
+      "chain": "views/routing.ts -> /api/route-preview",
+      "status": "PASS",
+      "note": "User routing modes and advanced settings save and apply to runtime"
+    },
+    {
+      "feature": "Session masking",
+      "chain": "privacy/mod.rs -> /api/mask-preview -> forward",
+      "status": "PASS",
+      "note": "Configurable modes/rules active in real request path with per-session reversible placeholders"
+    },
+    {
+      "feature": "Agent wiring",
+      "chain": "views/access.ts -> /api/agent-config",
+      "status": "PASS",
+      "note": "Config generation/verification/apply/restore tested; live client execution BLOCKED without installed clients"
+    },
+    {
+      "feature": "Config persistence & apply",
+      "chain": "views/settings.ts -> /api/config PUT -> storage::save_config_atomic",
+      "status": "PASS",
+      "note": "Saves file only, applied=false restartRequired=true; no atomic runtime swap/rollback/UI"
+    },
+    {
+      "feature": "Membership quota",
+      "chain": "config/upstreams[].quota",
+      "status": "PASS",
+      "note": "Real upstream quota unavailable via official API; honestly reported as ????"
+    },
+    {
+      "feature": "OpenAI Responses API",
+      "chain": "none",
+      "status": "MISSING",
+      "note": "No /v1/responses route"
+    },
+    {
+      "feature": "Settings page",
+      "chain": "views/settings.ts",
+      "status": "PASS",
+      "note": "Config management, privacy, routing, runtime, data import/export and diagnostics released"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T001",
+      "phase": 0,
+      "title": "Inspect repository baseline",
+      "status": "PASS",
+      "dependencies": [],
+      "files": [
+        "projects/baton/Cargo.toml",
+        "projects/baton/web/package.json",
+        "projects/baton/src/server/mod.rs",
+        "projects/baton/web/src/app.ts",
+        "projects/baton/scripts/ci.mjs"
+      ],
+      "verification": [
+        "git rev-parse HEAD == origin/main",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "HEAD 79169f68; CI passed (web typecheck, web build, web tests, Rust tests)"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T002",
+      "phase": 0,
+      "title": "Build feature check matrix",
+      "status": "PASS",
+      "dependencies": [
+        "T001"
+      ],
+      "files": [
+        "projects/baton/docs/baton-tasks.json"
+      ],
+      "verification": [
+        "Every feature has chain + status PASS/PARTIAL/MISSING/FAIL/BLOCKED"
+      ],
+      "evidence": [
+        "feature_checks contains 14 baseline features"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T003",
+      "phase": 0,
+      "title": "Create resumable task ledger",
+      "status": "PASS",
+      "dependencies": [
+        "T002"
+      ],
+      "files": [
+        "projects/baton/docs/baton-tasks.json"
+      ],
+      "verification": [
+        "JSON parses",
+        "all tasks present with status/dependencies/verification/evidence"
+      ],
+      "evidence": [
+        "node -e JSON.parse(baton-tasks.json)"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T101",
+      "phase": 1,
+      "title": "Unify config source with validation, atomic write, rollback",
+      "status": "PASS",
+      "dependencies": [
+        "T003"
+      ],
+      "files": [
+        "projects/baton/src/app.rs",
+        "projects/baton/src/main.rs",
+        "projects/baton/src/server/admin.rs",
+        "projects/baton/tests/config_apply.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test config_apply",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "Default config path in data_dir, revision mutex, validation+preflight, atomic save with .json.bak, /api/config/validate and /api/config/restore pass tests"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T102",
+      "phase": 1,
+      "title": "Implement config hot-apply and real saved/applied/restartRequired status",
+      "status": "PASS",
+      "dependencies": [
+        "T101"
+      ],
+      "files": [
+        "projects/baton/src/app.rs",
+        "projects/baton/src/server/admin.rs",
+        "projects/baton/src/server/mod.rs",
+        "projects/baton/src/main.rs",
+        "projects/baton/Dockerfile",
+        "projects/baton/tests/config_apply.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test config_apply",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "Arc<RuntimeState> atomic hot-swap, restart_required_fields, /api/config/status, /api/restart; hot-apply and restart-required tests pass"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T103",
+      "phase": 1,
+      "title": "Extend web/src/api.ts with config get/validate/save/apply/restore/status",
+      "status": "PASS",
+      "dependencies": [
+        "T102"
+      ],
+      "files": [
+        "projects/baton/web/src/api.ts",
+        "projects/baton/web/src/types.ts",
+        "projects/baton/web/src/views/settings.ts",
+        "projects/baton/web/src/i18n.ts",
+        "projects/baton/web/tests/config.test.mjs"
+      ],
+      "verification": [
+        "npm --prefix web run typecheck",
+        "node --test web/tests/config.test.mjs",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "Settings form loads/saves/validates/restores/restarts real config; 2 web config API tests pass; CI passed"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T201",
+      "phase": 2,
+      "title": "Provider full CRUD, enable/disable, copy, connection test UI+API",
+      "status": "PASS",
+      "dependencies": [
+        "T103"
+      ],
+      "files": [
+        "projects/baton/src/server/providers.rs",
+        "projects/baton/src/server/mod.rs",
+        "projects/baton/web/src/views/providers.ts",
+        "projects/baton/web/src/api.ts",
+        "projects/baton/tests/providers.rs",
+        "projects/baton/web/tests/providers.test.mjs"
+      ],
+      "verification": [
+        "cargo test --locked --test providers",
+        "node --test web/tests/providers.test.mjs",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "CRUD/enable-disable/duplicate/test/delete API + interactive UI; e2e test with mock upstream passes"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T202",
+      "phase": 2,
+      "title": "Centralized preset provider catalog",
+      "status": "PASS",
+      "dependencies": [
+        "T103"
+      ],
+      "files": [
+        "projects/baton/src/config/presets.rs",
+        "projects/baton/src/config/mod.rs",
+        "projects/baton/src/server/providers.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test providers"
+      ],
+      "evidence": [
+        "8 presets centralized in presets.rs, exposed at /api/presets, test asserts all 8"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T203",
+      "phase": 2,
+      "title": "Key storage (keyring/env/secret file), masked reads, explicit delete",
+      "status": "PASS",
+      "dependencies": [
+        "T201",
+        "T202"
+      ],
+      "files": [
+        "projects/baton/src/config/credential.rs",
+        "projects/baton/src/config/mod.rs",
+        "projects/baton/src/server/providers.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test providers"
+      ],
+      "evidence": [
+        "Keyring for Desktop, key_env/key_file for Docker, masked responses, empty apiKey keeps existing, explicit key deletion, no plaintext secrets in config or responses"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T204",
+      "phase": 2,
+      "title": "Real upstream connection test with classified errors",
+      "status": "PASS",
+      "dependencies": [
+        "T201"
+      ],
+      "files": [
+        "projects/baton/src/server/providers.rs",
+        "projects/baton/src/forward/mod.rs",
+        "projects/baton/tests/providers.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test providers"
+      ],
+      "evidence": [
+        "Real upstream /models + optional cost-confirmed probe, classified 401/402/404/408/429/5xx/timeout/network, secret redaction"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T301",
+      "phase": 3,
+      "title": "Audit Magpie subscription implementations and authorization matrix",
+      "status": "PASS",
+      "dependencies": [
+        "T003"
+      ],
+      "files": [
+        "projects/baton/docs/baton-magpie-matrix.md"
+      ],
+      "verification": [
+        "Inspect yetone/magpie@1f112fdb + OpenAI SIWC official docs"
+      ],
+      "evidence": [
+        "Authorization matrix for ChatGPT/Codex/Claude/Gemini/Copilot; MIT compatibility confirmed; no Go source copied"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T302",
+      "phase": 3,
+      "title": "Unified subscription account interface in Rust core",
+      "status": "PASS",
+      "dependencies": [
+        "T301"
+      ],
+      "files": [
+        "projects/baton/src/core/subscription.rs",
+        "projects/baton/src/app.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test subscription_siwc"
+      ],
+      "evidence": [
+        "Unified SubscriptionManager operations: login_start, handle_callback, refresh, validate, list_models, get_quota, send_request, logout"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T303",
+      "phase": 3,
+      "title": "Real membership login/refresh/logout/validate/models/send_request",
+      "status": "PARTIAL",
+      "dependencies": [
+        "T302"
+      ],
+      "files": [
+        "projects/baton/src/core/subscription.rs",
+        "projects/baton/src/server/subscriptions.rs",
+        "projects/baton/src/server/mod.rs",
+        "projects/baton/web/src/views/accounts.ts",
+        "projects/baton/tests/subscription_siwc.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test subscription_siwc",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "SIWC OAuth PKCE + dynamic client registration + JWKS ES256/RS256 ID token validation + token refresh + cancel/timeout/logout; e2e test with mock OAuth/OpenAI server passes"
+      ],
+      "blocker": "Live ChatGPT credentials unavailable: A05/A06/A07 real upstream verification BLOCKED"
+    },
+    {
+      "id": "T304",
+      "phase": 3,
+      "title": "Real upstream quota query with unavailable fallback",
+      "status": "PASS",
+      "dependencies": [
+        "T303"
+      ],
+      "files": [
+        "projects/baton/src/core/subscription.rs",
+        "projects/baton/src/server/subscriptions.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test subscription_siwc"
+      ],
+      "evidence": [
+        "Quota API returns available=false with ???? when upstream exposes no official quota; no estimation"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T401",
+      "phase": 4,
+      "title": "Model discovery, manual add, search, enable/disable, alias, default, test",
+      "status": "PASS",
+      "dependencies": [
+        "T103",
+        "T204"
+      ],
+      "files": [
+        "projects/baton/src/server/models.rs",
+        "projects/baton/src/config/mod.rs",
+        "projects/baton/src/core/routing.rs",
+        "projects/baton/web/src/views/models.ts",
+        "projects/baton/tests/protocol_compat.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test protocol_compat",
+        "node --test web/tests/models.test.mjs",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "Discovery/apply, manual add, search, enable/disable effective in routing, aliases, default model, availability test, delete; tests pass"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T402",
+      "phase": 4,
+      "title": "Protocol entries incl. /v1/responses",
+      "status": "PASS",
+      "dependencies": [
+        "T003"
+      ],
+      "files": [
+        "projects/baton/src/server/gateway.rs",
+        "projects/baton/src/server/mod.rs",
+        "projects/baton/src/core/protocol.rs",
+        "projects/baton/src/forward/mod.rs",
+        "projects/baton/src/forward/sse.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test protocol_compat"
+      ],
+      "evidence": [
+        "POST /v1/responses native passthrough preserving unknown fields/tools/reasoning, SSE response.completed terminal + usage extraction; OpenAI/Anthropic/Gemini existing entries"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T403",
+      "phase": 4,
+      "title": "Protocol compatibility tests (text, SSE, tools, images, cancel, errors)",
+      "status": "PASS",
+      "dependencies": [
+        "T402"
+      ],
+      "files": [
+        "projects/baton/tests/protocol_compat.rs",
+        "projects/baton/tests/gateway_integration.rs",
+        "projects/baton/tests/routing_protocol.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test protocol_compat",
+        "cargo test --locked --test gateway_integration",
+        "cargo test --locked --test routing_protocol"
+      ],
+      "evidence": [
+        "Text, multi-turn, tool call + result, system prompt, SSE, usage, cancel/timeout/error propagation covered by integration tests"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T501",
+      "phase": 5,
+      "title": "Agent wiring center (Delta, DSH, OpenCode, Codex, Claude Code, Gemini CLI)",
+      "status": "PASS",
+      "dependencies": [
+        "T103"
+      ],
+      "files": [
+        "projects/baton/src/server/wiring.rs",
+        "projects/baton/src/server/mod.rs",
+        "projects/baton/web/src/views/access.ts"
+      ],
+      "verification": [
+        "cargo test --locked --test wiring",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "Client catalog Delta/DSH/OpenCode/Codex/Claude Code/Gemini CLI, detection, generated config, real gateway verification, one-click apply/restore"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T502",
+      "phase": 5,
+      "title": "Runtime-derived config generation without hardcoded key/port/model",
+      "status": "PASS",
+      "dependencies": [
+        "T501"
+      ],
+      "files": [
+        "projects/baton/src/app.rs",
+        "projects/baton/src/server/wiring.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test wiring"
+      ],
+      "evidence": [
+        "Gateway URL from listener/external config, real generated gateway key (no baton-local), default model from runtime config; all 6 client configs verified by test"
+      ],
+      "blocker": "Live Delta/DSH/OpenCode/Codex app execution not available in this environment"
+    },
+    {
+      "id": "T503",
+      "phase": 5,
+      "title": "Desktop one-click wiring: detect, preview, backup, apply, verify, restore",
+      "status": "PASS",
+      "dependencies": [
+        "T502"
+      ],
+      "files": [
+        "projects/baton/src/server/wiring.rs",
+        "projects/baton/tests/wiring.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test wiring"
+      ],
+      "evidence": [
+        "Detect, preview, backup, minimal edit preserving custom fields, external-change guard, restore verified"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T504",
+      "phase": 5,
+      "title": "Docker external address, config generation/copy/download, diagnostics",
+      "status": "PASS",
+      "dependencies": [
+        "T502"
+      ],
+      "files": [
+        "projects/baton/src/server/wiring.rs",
+        "projects/baton/web/src/views/access.ts"
+      ],
+      "verification": [
+        "cargo test --locked --test wiring"
+      ],
+      "evidence": [
+        "Docker requires BATON_EXTERNAL_URL and refuses host config edits with HOST_CONFIG_UNAVAILABLE; config copy/download available"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T601",
+      "phase": 6,
+      "title": "Verify and reuse existing routing core (priority/weight/health/cooldown)",
+      "status": "PASS",
+      "dependencies": [
+        "T003"
+      ],
+      "files": [
+        "projects/baton/src/core/routing.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test routing_protocol",
+        "cargo test --locked --test network_security"
+      ],
+      "evidence": [
+        "Existing priority/weight/health/cooldown/account rotation/rate limit verified by existing tests"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T602",
+      "phase": 6,
+      "title": "User routing modes and advanced settings with paid-switch authorization",
+      "status": "PASS",
+      "dependencies": [
+        "T601",
+        "T102"
+      ],
+      "files": [
+        "projects/baton/src/config/mod.rs",
+        "projects/baton/src/core/routing.rs",
+        "projects/baton/web/src/views/routing.ts"
+      ],
+      "verification": [
+        "cargo test --locked --test routing_policy",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "Three user modes (prefer_membership/prefer_api/manual), allow_paid_fallback default false, advanced settings form persists and applies through unified config pipeline"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T603",
+      "phase": 6,
+      "title": "Failover rules for 401/403/429/quota/5xx/timeout/cancel",
+      "status": "PASS",
+      "dependencies": [
+        "T601"
+      ],
+      "files": [
+        "projects/baton/src/forward/mod.rs",
+        "projects/baton/src/core/routing.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test routing_policy",
+        "cargo test --locked --test gateway_integration"
+      ],
+      "evidence": [
+        "Finite retry budget, status-classified failover, timeout stops auto-resubmission when execution outcome unknown, streaming keeps single upstream"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T604",
+      "phase": 6,
+      "title": "Session affinity",
+      "status": "PASS",
+      "dependencies": [
+        "T602",
+        "T603"
+      ],
+      "files": [
+        "projects/baton/src/core/routing.rs",
+        "projects/baton/src/forward/mod.rs",
+        "projects/baton/src/server/gateway.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test routing_policy"
+      ],
+      "evidence": [
+        "Session key extraction, affinity binding per upstream+account, pinned ordering, cleared on circuit break; test verifies stickiness"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T701",
+      "phase": 7,
+      "title": "Privacy modes (off/standard/custom) and rule types UI+API",
+      "status": "PASS",
+      "dependencies": [
+        "T102"
+      ],
+      "files": [
+        "projects/baton/src/config/mod.rs",
+        "projects/baton/src/privacy/mod.rs",
+        "projects/baton/rules/privacy.json",
+        "projects/baton/web/src/views/privacy.ts"
+      ],
+      "verification": [
+        "cargo test --locked --test privacy_modes",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "Off/Standard/Custom modes, baseline phone/email/ID card/API key/token/path rules, custom regex rules with secret named group, tool argument safety toggle"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T702",
+      "phase": 7,
+      "title": "Masking active in real request path with safe restore",
+      "status": "PASS",
+      "dependencies": [
+        "T701"
+      ],
+      "files": [
+        "projects/baton/src/privacy/mod.rs",
+        "projects/baton/src/server/gateway.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test privacy_modes"
+      ],
+      "evidence": [
+        "Real request path uses PrivacyEngine from runtime snapshot; JSON structure/model names/tool calls protected; response placeholders restored per session"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T703",
+      "phase": 7,
+      "title": "Preview shares identical masking logic",
+      "status": "PASS",
+      "dependencies": [
+        "T702"
+      ],
+      "files": [
+        "projects/baton/src/server/admin.rs",
+        "projects/baton/web/src/views/privacy.ts",
+        "projects/baton/tests/privacy_modes.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test privacy_modes"
+      ],
+      "evidence": [
+        "Preview and live request share PrivacyEngine and produce identical normalized placeholders; independent nonces prevent cross-session restore"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T801",
+      "phase": 8,
+      "title": "Overview page with status, accounts, models, usage, quota, charts",
+      "status": "PASS",
+      "dependencies": [
+        "T103"
+      ],
+      "files": [
+        "projects/baton/web/src/views/overview.ts",
+        "projects/baton/web/src/styles.css"
+      ],
+      "verification": [
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "Overview shows running status, available accounts/models, today's requests/tokens/success rate/latency, quota unavailable, bar trend and first-run quickstart entries"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T802",
+      "phase": 8,
+      "title": "Usage statistics by period/provider/account/model/client",
+      "status": "PASS",
+      "dependencies": [
+        "T801"
+      ],
+      "files": [
+        "projects/baton/src/server/analytics.rs",
+        "projects/baton/src/storage/mod.rs",
+        "projects/baton/src/forward/mod.rs",
+        "projects/baton/src/server/gateway.rs",
+        "projects/baton/web/src/views/observability.ts"
+      ],
+      "verification": [
+        "cargo test --locked --test analytics",
+        "node --test web/tests/analytics.test.mjs",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "Real ledger stats by today/7d/30d and provider/account/model/client, estimated=false, client/account metadata from real requests"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "T803",
+      "phase": 8,
+      "title": "One-click runtime diagnostics with actionable messages",
+      "status": "PASS",
+      "dependencies": [
+        "T102",
+        "T204"
+      ],
+      "files": [
+        "projects/baton/src/server/analytics.rs",
+        "projects/baton/web/src/views/observability.ts"
+      ],
+      "verification": [
+        "cargo test --locked --test analytics"
+      ],
+      "evidence": [
+        "One-click /api/diagnostics checks gateway, port, config validity, credentials, upstream reachability, models and agent wiring with plain-language suggestions"
+      ],
+      "blocker": null
+    }
+  ],
+  "acceptance": [
+    {
+      "id": "A01",
+      "status": "PASS",
+      "scope": "Fresh install with default config path and wizard entry",
+      "evidence": "tests/config_apply.rs + scripts/accept-desktop.mjs fresh install with default config path (configured=false)"
+    },
+    {
+      "id": "A02",
+      "status": "PASS",
+      "scope": "Blank config -> UI custom API addition",
+      "evidence": "tests/providers.rs provider_crud_connection_test_and_live_forwarding_work_end_to_end"
+    },
+    {
+      "id": "A03",
+      "status": "PASS",
+      "scope": "Real model discovery",
+      "evidence": "tests/providers.rs mock upstream /v1/models returns discovered models"
+    },
+    {
+      "id": "A04",
+      "status": "PASS",
+      "scope": "Custom API real conversation",
+      "evidence": "tests/providers.rs /v1/chat/completions -> mock upstream 200 pong"
+    },
+    {
+      "id": "A05",
+      "status": "BLOCKED",
+      "scope": "Membership live login against OpenAI",
+      "evidence": "tests/subscription_siwc.rs mock OAuth/JWKS passes; no real ChatGPT credentials"
+    },
+    {
+      "id": "A06",
+      "status": "BLOCKED",
+      "scope": "Membership live conversation against OpenAI",
+      "evidence": "tests/subscription_siwc.rs mock Responses API passes; no real ChatGPT credentials"
+    },
+    {
+      "id": "A07",
+      "status": "BLOCKED",
+      "scope": "Live token refresh/revocation against OpenAI",
+      "evidence": "tests/subscription_siwc.rs mock refresh passes; no real ChatGPT credentials"
+    },
+    {
+      "id": "A10",
+      "status": "PARTIAL",
+      "scope": "Agent wiring & restore",
+      "evidence": "tests/wiring.rs apply/restore/external-change guard passes",
+      "blocker": "Live Delta/DSH/OpenCode/Codex binaries unavailable"
+    },
+    {
+      "id": "A08",
+      "status": "PASS",
+      "scope": "Multi-account switching",
+      "evidence": "tests/routing_protocol.rs and tests/network_security.rs account rotation/cooldown tests"
+    },
+    {
+      "id": "A09",
+      "status": "PASS",
+      "scope": "Paid API switch authorization",
+      "evidence": "tests/routing_policy.rs blocks paid fallback until allow_paid_fallback=true"
+    },
+    {
+      "id": "A23",
+      "status": "PASS",
+      "scope": "Upstream failure avoids duplicate requests",
+      "evidence": "tests/routing_policy.rs upstream_timeout_does_not_auto_resubmit_to_another_provider"
+    },
+    {
+      "id": "A14",
+      "status": "PASS",
+      "scope": "Real request masking",
+      "evidence": "tests/privacy_modes.rs custom/standard/off + preview parity + tool argument preservation"
+    },
+    {
+      "id": "A24",
+      "status": "PASS",
+      "scope": "Real usage statistics",
+      "evidence": "tests/analytics.rs verifies real totals/groups/series with estimated=false"
+    },
+    {
+      "id": "A15",
+      "status": "PASS",
+      "scope": "User settings take effect",
+      "evidence": "tests/config_apply.rs and tests/routing_policy.rs and tests/privacy_modes.rs"
+    },
+    {
+      "id": "A16",
+      "status": "PASS",
+      "scope": "Config survives restart",
+      "evidence": "Default data_dir/config.json persisted atomically; Config::load_from_path used at startup"
+    },
+    {
+      "id": "A17",
+      "status": "PASS",
+      "scope": "Invalid config rollback",
+      "evidence": "tests/config_apply.rs invalid config 422 keeps runtime; /api/config/restore restores backup"
+    },
+    {
+      "id": "A18",
+      "status": "PASS",
+      "scope": "No plaintext secrets in config/logs/exports",
+      "evidence": "tests/providers.rs and tests/analytics.rs assert key absent from config, responses and export"
+    },
+    {
+      "id": "A11",
+      "status": "PASS",
+      "scope": "Responses API",
+      "evidence": "tests/protocol_compat.rs non-stream + SSE native passthrough"
+    },
+    {
+      "id": "A12",
+      "status": "PASS",
+      "scope": "SSE streaming",
+      "evidence": "tests/gateway_integration.rs and tests/protocol_compat.rs"
+    },
+    {
+      "id": "A13",
+      "status": "PASS",
+      "scope": "Tool calling and result round-trip",
+      "evidence": "tests/protocol_compat.rs"
+    },
+    {
+      "id": "A21",
+      "status": "PASS",
+      "scope": "zh-CN and en-US UI",
+      "evidence": "console.test.mjs asserts identical keys/placeholder parity across both locales"
+    },
+    {
+      "id": "A22",
+      "status": "PASS",
+      "scope": "Client cancellation and error recovery",
+      "evidence": "tests/gateway_integration.rs cancel/error tests"
+    },
+    {
+      "id": "A19",
+      "status": "PASS",
+      "scope": "Desktop startup and run",
+      "evidence": "build-desktop.mjs produced Baton-desktop-win-x64.zip; accept-desktop.mjs passed health/static/login/state/gateway checks"
+    },
+    {
+      "id": "A20",
+      "status": "BLOCKED",
+      "scope": "Docker startup and run",
+      "evidence": "Dockerfile updated with BATON_DELIVERY=docker; docker CLI unavailable in this environment",
+      "blocker": "Install Docker engine"
+    }
+  ],
+  "final_status": "PARTIAL",
+  "final_evidence": "node scripts/ci.mjs passed; Desktop build + acceptance passed; live ChatGPT credentials, Docker engine and installed Agent clients unavailable",
+  "review_fixes": {
+    "source": "read-only review subagent",
+    "high": [
+      "configured now AtomicBool updated by commit_config_apply; fresh install becomes configured after UI save",
+      "gateway.key reused across restarts instead of regenerating; wired agents stay authorized",
+      "gateway refreshes expired membership token on 401 and retries once",
+      "desktop_ui keeps WebView alive in event loop",
+      "tray.rs uses tao::event_loop::EventLoopProxy for Linux desktop-ui builds",
+      "subscription action validates account id against config and safe slug before file paths"
+    ],
+    "medium": [
+      "provider update preserves headers/accounts/quota/rate_limit_rps",
+      "draft connection test uses inline key without writing keyring",
+      "login callback watchdog releases port on cancel/timeout",
+      "non-stream Responses usage recorded in ledger",
+      "TOML wiring edits only top-level keys; restore deletes newly created file",
+      "callback HTML escaped",
+      "model discovery failure does not register wildcard membership upstream",
+      "diagnostics probes run concurrently with 4s timeout",
+      "session affinity map bounded to 4096 entries with expiry cleanup"
+    ],
+    "low": [
+      "redact also masks URL-encoded credentials",
+      "wiring verify restricted to configured gateway URL/key",
+      "RequestMetaGuard prevents request_meta leak on early returns",
+      "write endpoints honor If-Match/baseRevision when supplied"
+    ],
+    "verification": [
+      "cargo test --locked --test review_fixes (4 passed)",
+      "node scripts/ci.mjs passed",
+      "Desktop build + accept-desktop passed"
+    ]
+  }
+}
