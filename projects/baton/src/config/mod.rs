@@ -338,20 +338,45 @@ fn default_upstream_timeout_ms() -> u64 {
     30_000
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum PrivacyMode {
+    Off,
+    #[default]
+    Standard,
+    Custom,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CustomPrivacyRule {
+    pub kind: String,
+    pub pattern: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct PrivacyConfig {
     #[serde(default = "default_privacy_enabled")]
     pub enabled: bool,
     #[serde(default)]
+    pub mode: PrivacyMode,
+    #[serde(default)]
     pub external_rules_file: Option<PathBuf>,
+    #[serde(default)]
+    pub custom_rules: Vec<CustomPrivacyRule>,
+    #[serde(default = "default_true")]
+    pub mask_tool_arguments: bool,
 }
 
 impl Default for PrivacyConfig {
     fn default() -> Self {
         Self {
             enabled: default_privacy_enabled(),
+            mode: PrivacyMode::Standard,
             external_rules_file: None,
+            custom_rules: Vec::new(),
+            mask_tool_arguments: true,
         }
     }
 }
@@ -814,6 +839,9 @@ impl Config {
 
     pub fn normalized(mut self) -> Result<Self, ConfigError> {
         self.validate()?;
+        if self.privacy.mode == PrivacyMode::Off {
+            self.privacy.enabled = false;
+        }
         for upstream in &mut self.upstreams {
             if let Some(url) = &upstream.base_url {
                 upstream.base_url = Some(normalize_base_url(
@@ -990,6 +1018,25 @@ impl Config {
         }
         if let Some(id) = &self.routing.manual_upstream_id {
             validate_non_empty(id, "routing.manual_upstream_id")?;
+        }
+        if self.privacy.custom_rules.len() > 64 {
+            return Err(ConfigError::new(
+                "CONFIG_INVALID_VALUE",
+                "privacy.custom_rules",
+                "at most 64 custom rules are allowed",
+            ));
+        }
+        for (index, rule) in self.privacy.custom_rules.iter().enumerate() {
+            let path = format!("privacy.custom_rules[{index}]");
+            if rule.kind.is_empty()
+                || rule.kind.len() > 64
+                || !rule.kind.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+            {
+                return Err(ConfigError::new("CONFIG_INVALID_VALUE", format!("{path}.kind"), "invalid kind"));
+            }
+            if rule.pattern.is_empty() || rule.pattern.len() > 4096 {
+                return Err(ConfigError::new("CONFIG_INVALID_VALUE", format!("{path}.pattern"), "invalid pattern length"));
+            }
         }
         if self
             .privacy

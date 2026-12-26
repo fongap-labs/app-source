@@ -94,8 +94,8 @@
     {
       "feature": "Session masking",
       "chain": "privacy/mod.rs -> /api/mask-preview -> forward",
-      "status": "PARTIAL",
-      "note": "Engine active in request path; no mode/custom rules UI"
+      "status": "PASS",
+      "note": "Configurable modes/rules active in real request path with per-session reversible placeholders"
     },
     {
       "feature": "Agent wiring",
@@ -680,39 +680,64 @@
       "id": "T701",
       "phase": 7,
       "title": "Privacy modes (off/standard/custom) and rule types UI+API",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T102"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/config/mod.rs",
+        "projects/baton/src/privacy/mod.rs",
+        "projects/baton/rules/privacy.json",
+        "projects/baton/web/src/views/privacy.ts"
+      ],
+      "verification": [
+        "cargo test --locked --test privacy_modes",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "Off/Standard/Custom modes, baseline phone/email/ID card/API key/token/path rules, custom regex rules with secret named group, tool argument safety toggle"
+      ],
       "blocker": null
     },
     {
       "id": "T702",
       "phase": 7,
       "title": "Masking active in real request path with safe restore",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T701"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/privacy/mod.rs",
+        "projects/baton/src/server/gateway.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test privacy_modes"
+      ],
+      "evidence": [
+        "Real request path uses PrivacyEngine from runtime snapshot; JSON structure/model names/tool calls protected; response placeholders restored per session"
+      ],
       "blocker": null
     },
     {
       "id": "T703",
       "phase": 7,
       "title": "Preview shares identical masking logic",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T702"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/server/admin.rs",
+        "projects/baton/web/src/views/privacy.ts",
+        "projects/baton/tests/privacy_modes.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test privacy_modes"
+      ],
+      "evidence": [
+        "Preview and live request share PrivacyEngine and produce identical normalized placeholders; independent nonces prevent cross-session restore"
+      ],
       "blocker": null
     },
     {
@@ -823,6 +848,12 @@
       "status": "PASS",
       "scope": "Upstream failure avoids duplicate requests",
       "evidence": "tests/routing_policy.rs upstream_timeout_does_not_auto_resubmit_to_another_provider"
+    },
+    {
+      "id": "A14",
+      "status": "PASS",
+      "scope": "Real request masking",
+      "evidence": "tests/privacy_modes.rs custom/standard/off + preview parity + tool argument preservation"
     }
   ]
 }

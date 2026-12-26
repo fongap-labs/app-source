@@ -167,9 +167,22 @@ pub async fn state_handler(
         "gatewayUrl": state.gateway_url,
         "privacy": {
             "enabled": state.runtime().config.privacy.enabled,
+            "mode": state.runtime().config.privacy.mode,
             "rulesVersion": state.runtime().privacy.version(),
             "rulesCount": state.runtime().privacy.rule_count(),
-            "warning": state.runtime().privacy_warning,
+            "customRulesCount": state.runtime().config.privacy.custom_rules.len(),
+            "maskToolArguments": state.runtime().config.privacy.mask_tool_arguments,
+            "warning": state.runtime().privacy_warning
+                .clone()
+                .or_else(|| {
+                    if state.runtime().config.privacy.enabled
+                        && !state.runtime().config.privacy.mask_tool_arguments
+                    {
+                        Some("工具参数未脱敏以保证执行安全".to_string())
+                    } else {
+                        None
+                    }
+                }),
         },
         "upstreams": upstreams,
         "models": models,

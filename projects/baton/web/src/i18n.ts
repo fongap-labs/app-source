@@ -445,6 +445,18 @@ const zhCN: Record<string, string> = {
   "routing.manualUpstream": "指定服务商",
   "routing.savePolicy": "保存策略",
   "routing.policySaved": "策略已保存并生效",
+  "privacy.modeTitle": "隐私模式",
+  "privacy.modeOff": "关闭",
+  "privacy.modeStandard": "标准",
+  "privacy.modeCustom": "自定义",
+  "privacy.maskToolArguments": "同时脱敏工具参数（可能影响执行语义）",
+  "privacy.customRulesTitle": "自定义识别规则（正则需包含 secret 命名分组）",
+  "privacy.ruleKind": "类别",
+  "privacy.rulePattern": "正则表达式",
+  "privacy.addRule": "添加规则",
+  "privacy.removeRule": "移除",
+  "privacy.saveSettings": "保存隐私设置",
+  "privacy.settingsSaved": "隐私设置已保存并生效",
 };
 
 const enUS: Record<string, string> = {
@@ -888,6 +900,18 @@ const enUS: Record<string, string> = {
   "routing.manualUpstream": "Selected provider",
   "routing.savePolicy": "Save policy",
   "routing.policySaved": "Policy saved and applied",
+  "privacy.modeTitle": "Privacy mode",
+  "privacy.modeOff": "Off",
+  "privacy.modeStandard": "Standard",
+  "privacy.modeCustom": "Custom",
+  "privacy.maskToolArguments": "Also mask tool arguments (may affect execution semantics)",
+  "privacy.customRulesTitle": "Custom rules (regex must declare a 'secret' named group)",
+  "privacy.ruleKind": "Kind",
+  "privacy.rulePattern": "Regular expression",
+  "privacy.addRule": "Add rule",
+  "privacy.removeRule": "Remove",
+  "privacy.saveSettings": "Save privacy settings",
+  "privacy.settingsSaved": "Privacy settings saved and applied",
 };
 
 export const MESSAGES: Record<Locale, Record<string, string>> = {

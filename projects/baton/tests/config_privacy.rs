@@ -216,6 +216,7 @@ fn invalid_external_rules_fall_back_to_baseline() {
     let config = PrivacyConfig {
         enabled: true,
         external_rules_file: Some(path.clone()),
+        ..PrivacyConfig::default()
     };
     let (engine, warning) = PrivacyEngine::load(&config, 1024);
     assert!(warning.is_some());

@@ -37,6 +37,22 @@
     {
       "kind": "EMAIL",
       "pattern": "(?P<secret>\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b)"
+    },
+    {
+      "kind": "PHONE",
+      "pattern": "(?P<secret>\\b1[3-9]\\d{9}\\b|\\+\\d{1,3}[-. ]?\\d{7,11}\\b)"
+    },
+    {
+      "kind": "ID_CARD",
+      "pattern": "(?P<secret>\\b[1-9]\\d{5}(?:19|20)\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])\\d{3}[\\dXx]\\b)"
+    },
+    {
+      "kind": "LOCAL_PATH",
+      "pattern": "(?P<secret>\\b[A-Za-z]:\\\\(?:Users|Program Files|ProgramData|Documents|Desktop|temp)\\\\[^\\s\"']+)"
+    },
+    {
+      "kind": "LOCAL_PATH",
+      "pattern": "(?:^|[^A-Za-z0-9_])(?P<secret>/(?:home|Users|tmp|var/tmp)/[A-Za-z0-9._/-]+)"
     }
   ]
 }

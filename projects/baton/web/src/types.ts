@@ -79,8 +79,11 @@ export interface AppState {
   gatewayUrl: string;
   privacy: {
     enabled: boolean;
+    mode: "off" | "standard" | "custom";
     rulesVersion: string;
     rulesCount: number;
+    customRulesCount: number;
+    maskToolArguments: boolean;
     warning: string | null;
   };
   upstreams: UpstreamHealth[];

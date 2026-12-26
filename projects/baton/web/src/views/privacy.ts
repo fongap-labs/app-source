@@ -1,7 +1,114 @@
-import { ApiError, previewMask } from "../api.js";
-import { badge, button, card, chip, dl, el, errorText, pageHeader, setButtonLabel, showError } from "../dom.js";
+import { ApiError, fetchConfig, previewMask, saveConfig } from "../api.js";
+import { badge, button, card, chip, clear, dl, el, errorText, pageHeader, setButtonLabel, showError } from "../dom.js";
 import { errorMessageKey } from "../i18n.js";
 import type { ViewContext } from "./context.js";
+
+interface CustomRule {
+  kind: string;
+  pattern: string;
+}
+
+function loadSettings(host: HTMLElement, context: ViewContext): void {
+  const { t } = context;
+  void fetchConfig()
+    .then((configResponse) => {
+      clear(host);
+      const privacy = (configResponse.config.privacy ?? {}) as Record<string, unknown>;
+      const modeSelect = el("select", "input", undefined, { id: "privacy-mode" });
+      for (const [value, key] of [
+        ["off", "privacy.modeOff"],
+        ["standard", "privacy.modeStandard"],
+        ["custom", "privacy.modeCustom"],
+      ] as const) {
+        const option = el("option", undefined, t(key), { value });
+        if (privacy.mode === value) option.selected = true;
+        modeSelect.append(option);
+      }
+      const toolCheckbox = el("input", undefined, undefined, { id: "privacy-tool-args", type: "checkbox" });
+      if (privacy.mask_tool_arguments !== false) toolCheckbox.checked = true;
+      const rules: CustomRule[] = Array.isArray(privacy.custom_rules)
+        ? (privacy.custom_rules as CustomRule[]).map((rule) => ({ kind: rule.kind, pattern: rule.pattern }))
+        : [];
+      const rulesHost = el("div", "stack");
+      const renderRules = (): void => {
+        clear(rulesHost);
+        rules.forEach((rule, index) => {
+          const kindInput = el("input", "input", undefined, { value: rule.kind, "aria-label": t("privacy.ruleKind") });
+          const patternInput = el("input", "input", undefined, { value: rule.pattern, "aria-label": t("privacy.rulePattern") });
+          kindInput.addEventListener("input", () => { rule.kind = kindInput.value; });
+          patternInput.addEventListener("input", () => { rule.pattern = patternInput.value; });
+          rulesHost.append(
+            el("div", "row", [
+              kindInput,
+              patternInput,
+              button(t("privacy.removeRule"), {
+                variant: "ghost",
+                onClick: () => {
+                  rules.splice(index, 1);
+                  renderRules();
+                },
+              }),
+            ]),
+          );
+        });
+        rulesHost.append(
+          button(t("privacy.addRule"), {
+            variant: "default",
+            onClick: () => {
+              rules.push({ kind: "CUSTOM", pattern: "(?P<secret>\\bSECRET-[A-Z0-9]{8}\\b)" });
+              renderRules();
+            },
+          }),
+        );
+      };
+      renderRules();
+      const error = errorText();
+      const status = el("div", "banner");
+      status.hidden = true;
+      const save = button(t("privacy.saveSettings"), {
+        variant: "primary",
+        onClick: async () => {
+          showError(error, "");
+          const config = structuredClone(configResponse.config);
+          const target = (config.privacy ?? {}) as Record<string, unknown>;
+          target.mode = modeSelect.value;
+          target.enabled = modeSelect.value !== "off";
+          target.mask_tool_arguments = toolCheckbox.checked;
+          target.custom_rules = rules.filter((rule) => rule.kind.trim() && rule.pattern.trim());
+          config.privacy = target;
+          try {
+            const result = await saveConfig(config, configResponse.revision);
+            configResponse.revision = result.revision;
+            status.hidden = false;
+            clear(status);
+            status.append(badge(result.restartRequired ? t("settings.savedRestart") : t("privacy.settingsSaved"), result.restartRequired ? "warn" : "ok"));
+            await context.refresh();
+          } catch (failure) {
+            const code = failure instanceof ApiError ? failure.code : "requestFailed";
+            showError(error, t(errorMessageKey(code)));
+          }
+        },
+      });
+      const modeField = el("div", "form-field");
+      const modeLabel = el("label", "field-label", t("privacy.modeTitle"));
+      modeLabel.htmlFor = "privacy-mode";
+      modeField.append(modeLabel, modeSelect);
+      const toolField = el("div", "form-field form-checkbox", [
+        toolCheckbox,
+        el("label", "field-label", t("privacy.maskToolArguments"), { for: "privacy-tool-args" }),
+      ]);
+      host.append(card(t("privacy.modeTitle"), [
+        modeField,
+        toolField,
+        el("p", "muted small", t("privacy.customRulesTitle")),
+        rulesHost,
+        el("div", "form-actions", [save]),
+        error,
+        status,
+      ]));
+    })
+    .catch(() => undefined);
+}
 
 export function renderPrivacy(container: HTMLElement, context: ViewContext): void {
   const { state, t } = context;
@@ -98,5 +205,8 @@ export function renderPrivacy(container: HTMLElement, context: ViewContext): voi
     statusCard,
   ]));
   view.append(outputCard);
+  const settingsHost = el("div", "section");
+  view.append(settingsHost);
   container.append(view);
+  loadSettings(settingsHost, context);
 }
