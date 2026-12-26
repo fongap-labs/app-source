@@ -139,6 +139,8 @@ pub struct Config {
     #[serde(default)]
     pub upstreams: Vec<UpstreamConfig>,
     #[serde(default)]
+    pub subscriptions: Vec<SubscriptionAccountConfig>,
+    #[serde(default)]
     pub entitlements: Option<EntitlementsConfig>,
 }
 
@@ -155,6 +157,7 @@ impl Default for Config {
             models: Vec::new(),
             model_aliases: BTreeMap::new(),
             upstreams: Vec::new(),
+            subscriptions: Vec::new(),
             entitlements: None,
         }
     }
@@ -496,6 +499,18 @@ fn default_weight() -> u32 {
 
 fn default_health() -> HealthStatus {
     HealthStatus::Healthy
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SubscriptionAccountConfig {
+    pub id: String,
+    pub provider: String,
+    #[serde(default)]
+    pub email: Option<String>,
+    pub upstream_id: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

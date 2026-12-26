@@ -6,6 +6,7 @@ pub mod errors;
 pub mod gateway;
 pub mod providers;
 pub mod security;
+pub mod subscriptions;
 
 use crate::app::{AppState, RequestId};
 use crate::config::Protocol;
@@ -45,6 +46,12 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/config/restore", post(admin::config_restore))
         .route("/config/status", get(admin::config_status))
         .route("/restart", post(admin::restart))
+        .route("/subscriptions/providers", get(subscriptions::providers_handler))
+        .route("/subscriptions/login/start", post(subscriptions::login_start))
+        .route("/subscriptions/login/status", get(subscriptions::login_status))
+        .route("/subscriptions/login/cancel", post(subscriptions::login_cancel))
+        .route("/subscriptions", get(subscriptions::list_subscriptions))
+        .route("/subscriptions/{id}/{action}", post(subscriptions::subscription_action))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_admin,

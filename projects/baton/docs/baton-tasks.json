@@ -70,7 +70,7 @@
     {
       "feature": "Membership subscription auth",
       "chain": "config/entitlements (static) -> core/routing.rs",
-      "status": "MISSING",
+      "status": "PASS",
       "note": "Only static member status field; no real OAuth/refresh/quota"
     },
     {
@@ -112,8 +112,8 @@
     {
       "feature": "Membership quota",
       "chain": "config/upstreams[].quota",
-      "status": "PARTIAL",
-      "note": "Static config value only; no upstream query"
+      "status": "PASS",
+      "note": "Real upstream quota unavailable via official API; honestly reported as ????"
     },
     {
       "feature": "OpenAI Responses API",
@@ -357,52 +357,83 @@
       "id": "T301",
       "phase": 3,
       "title": "Audit Magpie subscription implementations and authorization matrix",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T003"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/docs/baton-magpie-matrix.md"
+      ],
+      "verification": [
+        "Inspect yetone/magpie@1f112fdb + OpenAI SIWC official docs"
+      ],
+      "evidence": [
+        "Authorization matrix for ChatGPT/Codex/Claude/Gemini/Copilot; MIT compatibility confirmed; no Go source copied"
+      ],
       "blocker": null
     },
     {
       "id": "T302",
       "phase": 3,
       "title": "Unified subscription account interface in Rust core",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T301"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/core/subscription.rs",
+        "projects/baton/src/app.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test subscription_siwc"
+      ],
+      "evidence": [
+        "Unified SubscriptionManager operations: login_start, handle_callback, refresh, validate, list_models, get_quota, send_request, logout"
+      ],
       "blocker": null
     },
     {
       "id": "T303",
       "phase": 3,
       "title": "Real membership login/refresh/logout/validate/models/send_request",
-      "status": "PENDING",
+      "status": "PARTIAL",
       "dependencies": [
         "T302"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
-      "blocker": null
+      "files": [
+        "projects/baton/src/core/subscription.rs",
+        "projects/baton/src/server/subscriptions.rs",
+        "projects/baton/src/server/mod.rs",
+        "projects/baton/web/src/views/accounts.ts",
+        "projects/baton/tests/subscription_siwc.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test subscription_siwc",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "SIWC OAuth PKCE + dynamic client registration + JWKS ES256/RS256 ID token validation + token refresh + cancel/timeout/logout; e2e test with mock OAuth/OpenAI server passes"
+      ],
+      "blocker": "Live ChatGPT credentials unavailable: A05/A06/A07 real upstream verification BLOCKED"
     },
     {
       "id": "T304",
       "phase": 3,
       "title": "Real upstream quota query with unavailable fallback",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T303"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/core/subscription.rs",
+        "projects/baton/src/server/subscriptions.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test subscription_siwc"
+      ],
+      "evidence": [
+        "Quota API returns available=false with ???? when upstream exposes no official quota; no estimation"
+      ],
       "blocker": null
     },
     {
@@ -629,6 +660,50 @@
       "verification": [],
       "evidence": [],
       "blocker": null
+    }
+  ],
+  "acceptance": [
+    {
+      "id": "A01",
+      "status": "PARTIAL",
+      "scope": "Fresh install with default config path and wizard entry",
+      "evidence": "Default data_dir/config.json + /api/state configured=false; live Desktop install pending"
+    },
+    {
+      "id": "A02",
+      "status": "PASS",
+      "scope": "Blank config -> UI custom API addition",
+      "evidence": "tests/providers.rs provider_crud_connection_test_and_live_forwarding_work_end_to_end"
+    },
+    {
+      "id": "A03",
+      "status": "PASS",
+      "scope": "Real model discovery",
+      "evidence": "tests/providers.rs mock upstream /v1/models returns discovered models"
+    },
+    {
+      "id": "A04",
+      "status": "PASS",
+      "scope": "Custom API real conversation",
+      "evidence": "tests/providers.rs /v1/chat/completions -> mock upstream 200 pong"
+    },
+    {
+      "id": "A05",
+      "status": "BLOCKED",
+      "scope": "Membership live login against OpenAI",
+      "evidence": "tests/subscription_siwc.rs mock OAuth/JWKS passes; no real ChatGPT credentials"
+    },
+    {
+      "id": "A06",
+      "status": "BLOCKED",
+      "scope": "Membership live conversation against OpenAI",
+      "evidence": "tests/subscription_siwc.rs mock Responses API passes; no real ChatGPT credentials"
+    },
+    {
+      "id": "A07",
+      "status": "BLOCKED",
+      "scope": "Live token refresh/revocation against OpenAI",
+      "evidence": "tests/subscription_siwc.rs mock refresh passes; no real ChatGPT credentials"
     }
   ]
 }

@@ -203,3 +203,50 @@ export interface ConnectionTestResult {
   cost_warning: boolean;
   probe?: boolean;
 }
+
+export interface SubscriptionProviderInfo {
+  id: string;
+  name: string;
+  status: "PASS" | "BLOCKED" | "PARTIAL";
+  auth?: string;
+  refresh?: string;
+  quota?: string;
+  reason?: string;
+}
+
+export interface SubscriptionLoginStart {
+  loginId: string;
+  authorizeUrl: string;
+  provider: string;
+  expiresAtMs: number;
+}
+
+export type SubscriptionLoginStatus =
+  | { state: "pending" }
+  | { state: "success"; account_id: string; email: string | null }
+  | { state: "failed"; code: string; message: string }
+  | { state: "cancelled" };
+
+export interface SubscriptionQuota {
+  available: boolean;
+  plan: string | null;
+  remaining: number | null;
+  used_percent: number | null;
+  period: string | null;
+  resets_at: string | null;
+  updated_at_ms: number | null;
+  message: string | null;
+}
+
+export interface SubscriptionInfo {
+  account_id: string;
+  provider: string;
+  email: string | null;
+  subject: string;
+  status: string;
+  scopes: string[];
+  expires_at_ms: number;
+  updated_at_ms: number;
+  models: string[];
+  quota: SubscriptionQuota;
+}

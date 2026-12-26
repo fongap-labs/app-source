@@ -30,6 +30,7 @@ keyring = "4.2"
 minisign-verify = "0.2"
 rand = "0.8"
 regex = "1.11"
+ring = "0.17"
 resvg = { version = "0.45", default-features = false, optional = true }
 tar = "0.4"
 zip = { version = "2", default-features = false, features = ["deflate"] }

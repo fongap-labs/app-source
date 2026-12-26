@@ -8,6 +8,7 @@ import { applyTheme, nextThemeChoice, readTheme, watchSystemTheme, writeTheme, t
 import type { AppState } from "./types.js";
 import type { ViewContext, ViewId } from "./views/context.js";
 import { renderAccess } from "./views/access.js";
+import { renderAccounts } from "./views/accounts.js";
 import { renderLogin } from "./views/login.js";
 import { renderModels } from "./views/models.js";
 import { renderObservability } from "./views/observability.js";
@@ -22,6 +23,7 @@ setClientToken(clientToken);
 
 const VIEWS: readonly ViewId[] = [
   "overview",
+  "accounts",
   "providers",
   "models",
   "routing",
@@ -33,6 +35,7 @@ const VIEWS: readonly ViewId[] = [
 
 const VIEW_ICONS: Record<ViewId, IconName> = {
   overview: "overview",
+  accounts: "login",
   providers: "providers",
   models: "models",
   routing: "routing",
@@ -326,6 +329,9 @@ class ConsoleApp {
       switch (this.currentView) {
         case "overview":
           renderOverview(this.content, context);
+          break;
+        case "accounts":
+          renderAccounts(this.content, context);
           break;
         case "providers":
           renderProviders(this.content, context);

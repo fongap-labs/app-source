@@ -3,6 +3,7 @@ use crate::config::{
     preflight_keyring_credentials, resolve_admin_token, resolve_gateway_keys,
 };
 use crate::core::routing::RuntimeRouter;
+use crate::core::subscription::SubscriptionManager;
 use crate::forward::UpstreamTransport;
 use crate::privacy::PrivacyEngine;
 use crate::storage::{Ledger, LedgerStore, atomic_write, ensure_private_dir, now_millis};
@@ -39,6 +40,7 @@ pub struct AppState {
     pub config_path: Option<PathBuf>,
     pub configured: bool,
     pub router: Arc<RuntimeRouter>,
+    pub subscriptions: Arc<SubscriptionManager>,
     pub ledger: Arc<Mutex<Ledger>>,
     pub ledger_store: LedgerStore,
     pub ledger_dirty: AtomicBool,
@@ -240,6 +242,7 @@ impl AppState {
             config_path,
             configured,
             router: Arc::new(RuntimeRouter::new()),
+            subscriptions: SubscriptionManager::new(),
             ledger: Arc::new(Mutex::new(ledger)),
             ledger_store,
             ledger_dirty: AtomicBool::new(false),

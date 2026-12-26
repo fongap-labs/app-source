@@ -31,12 +31,12 @@ test("locales are limited to zh-CN and en-US with identical keys and placeholder
   assert.equal(en("theme.toggleLabel", { theme: en("theme.dark") }), "Appearance: Dark");
   assert.equal(errorMessageKey("UNAUTHORIZED"), "errors.UNAUTHORIZED");
   assert.equal(errorMessageKey("UNKNOWN_CODE"), "errors.requestFailed");
-  const navKeys = ["nav.overview", "nav.providers", "nav.models", "nav.routing", "nav.access", "nav.privacy", "nav.observability", "nav.settings"];
+  const navKeys = ["nav.overview", "nav.accounts", "nav.providers", "nav.models", "nav.routing", "nav.access", "nav.privacy", "nav.observability", "nav.settings"];
   const zhLabels = navKeys.map((key) => zh(key));
-  assert.deepEqual(zhLabels, ["概览", "上游", "模型", "路由", "接入", "隐私", "观测", "设置"]);
+  assert.deepEqual(zhLabels, ["概览", "账号", "上游", "模型", "路由", "接入", "隐私", "观测", "设置"]);
   assert.ok(zhLabels.every((label) => [...label].length === 2));
   const enLabels = navKeys.map((key) => en(key));
-  assert.deepEqual(enLabels, ["Overview", "Upstreams", "Models", "Routing", "Access", "Privacy", "Insights", "Settings"]);
+  assert.deepEqual(enLabels, ["Overview", "Accounts", "Upstreams", "Models", "Routing", "Access", "Privacy", "Insights", "Settings"]);
 });
 
 test("formatting helpers keep values bounded and readable", () => {

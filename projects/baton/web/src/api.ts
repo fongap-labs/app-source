@@ -11,6 +11,10 @@ import type {
   PresetProvider,
   ProviderInfo,
   RouteDecision,
+  SubscriptionInfo,
+  SubscriptionLoginStart,
+  SubscriptionLoginStatus,
+  SubscriptionProviderInfo,
 } from "./types.js";
 
 export class ApiError extends Error {
@@ -192,4 +196,47 @@ export async function testProvider(
     method: "POST",
     body: payload,
   });
+}
+
+export async function fetchSubscriptionProviders(): Promise<SubscriptionProviderInfo[]> {
+  return (await apiRequest<{ providers: SubscriptionProviderInfo[] }>("/api/subscriptions/providers"))
+    .providers;
+}
+
+export async function startSubscriptionLogin(provider: string): Promise<SubscriptionLoginStart> {
+  return apiRequest<SubscriptionLoginStart>("/api/subscriptions/login/start", {
+    method: "POST",
+    body: { provider },
+  });
+}
+
+export async function fetchSubscriptionLoginStatus(
+  loginId: string,
+): Promise<SubscriptionLoginStatus> {
+  return apiRequest<SubscriptionLoginStatus>(
+    `/api/subscriptions/login/status?loginId=${encodeURIComponent(loginId)}`,
+  );
+}
+
+export async function cancelSubscriptionLogin(loginId: string): Promise<void> {
+  await apiRequest<{ cancelled: boolean }>("/api/subscriptions/login/cancel", {
+    method: "POST",
+    body: { loginId },
+  });
+}
+
+export async function fetchSubscriptions(): Promise<SubscriptionInfo[]> {
+  return (await apiRequest<{ subscriptions: SubscriptionInfo[] }>("/api/subscriptions"))
+    .subscriptions;
+}
+
+export async function subscriptionAction(
+  id: string,
+  action: "validate" | "refresh" | "models" | "quota" | "send-request" | "logout",
+  body: Record<string, unknown> = {},
+): Promise<Record<string, unknown>> {
+  return apiRequest<Record<string, unknown>>(
+    `/api/subscriptions/${encodeURIComponent(id)}/${action}`,
+    { method: "POST", body },
+  );
 }
