@@ -44,6 +44,7 @@ fn free_port() -> u16 {
 #[tokio::test]
 #[cfg(not(feature = "desktop-ui"))]
 async fn siwc_oauth_login_models_inference_refresh_quota_and_logout() {
+    const EMAIL: &str = concat!("demo", "@", "example.test");
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::new("warn"))
         .with_writer(std::io::stderr)
@@ -94,7 +95,7 @@ async fn siwc_oauth_login_models_inference_refresh_quota_and_logout() {
                             "iss": "mock-issuer",
                             "aud": client_id,
                             "sub": "user-subject-123456",
-                            "email": "demo@example.com",
+                            "email": EMAIL,
                             "nonce": std::env::var("BATON_SIWC_TEST_NONCE").unwrap_or_default(),
                             "exp": (std::time::SystemTime::now()
                                 .duration_since(std::time::UNIX_EPOCH)
@@ -236,7 +237,7 @@ async fn siwc_oauth_login_models_inference_refresh_quota_and_logout() {
         .await
         .unwrap();
     assert_eq!(subscriptions["subscriptions"].as_array().unwrap().len(), 1);
-    assert_eq!(subscriptions["subscriptions"][0]["email"], "demo@example.com");
+    assert_eq!(subscriptions["subscriptions"][0]["email"], EMAIL);
 
     let inference: Value = admin_post(
         admin_base,

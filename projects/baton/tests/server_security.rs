@@ -308,7 +308,7 @@ async fn desktop_client_is_required_and_browser_login_is_disabled() {
         .post(format!("{}/api/mask-preview", app.base))
         .header("x-baton-client", &app.state.client_token)
         .header(header::CONTENT_TYPE, "application/json")
-        .body(json!({"text": "private@example.com"}).to_string())
+        .body(json!({"text": "private preview"}).to_string())
         .send()
         .await
         .expect("client mutation without csrf");

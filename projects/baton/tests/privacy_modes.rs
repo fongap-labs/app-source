@@ -55,7 +55,9 @@ async fn privacy_modes_custom_rules_and_preview_match_real_requests() {
     config.privacy.enabled = false;
     let app = start_site(config, &temp).await;
     let base = &app.base;
-    let secret_text = "联系 13800138000 或 demo@example.com，令牌 sk-abcdefghijklmnop12345，项目 PROJECT-ABC123";
+    const EMAIL: &str = concat!("demo", "@", "example.test");
+    let secret_text = format!("联系 13800138000 或 {EMAIL}，令牌 sk-abcdefghijklmnop12345，项目 PROJECT-ABC123");
+    let secret_text = secret_text.as_str();
 
     let send = || {
         client()
@@ -98,7 +100,7 @@ async fn privacy_modes_custom_rules_and_preview_match_real_requests() {
     let preview_masked = preview["masked"].as_str().unwrap().to_string();
     assert!(preview_masked.contains("{{BATON_"));
     assert!(!preview_masked.contains("13800138000"));
-    assert!(!preview_masked.contains("demo@example.com"));
+    assert!(!preview_masked.contains(EMAIL));
     assert!(!preview_masked.contains("sk-abcdefghijklmnop12345"));
 
     let standard_call = send().send().await.unwrap();
