@@ -240,16 +240,6 @@ pub async fn models_handler(
     .into_response()
 }
 
-pub async fn providers_handler(
-    State(state): State<Arc<AppState>>,
-    Extension(_request_id): Extension<RequestId>,
-) -> Response {
-    let upstreams = state
-        .router
-        .upstream_health_snapshot(&state.runtime().config, Instant::now());
-    axum::Json(json!({"providers": upstreams})).into_response()
-}
-
 pub async fn route_preview(
     State(state): State<Arc<AppState>>,
     Extension(request_id): Extension<RequestId>,
@@ -406,32 +396,17 @@ pub async fn config_put(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let Some(path) = state.config_path.clone() else {
-        return simple_error(StatusCode::CONFLICT, "CONFIG_PATH_REQUIRED", &request_id.0);
-    };
     let value =
         match parse_admin_json(&headers, body, state.max_request_bytes(), &request_id.0).await {
             Ok(value) => value,
             Err(response) => return response,
         };
-    let mut revision = state
-        .config_guard
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    if let Some(expected) = parse_base_revision(&headers, &value) {
-        if expected != *revision {
-            return (
-                StatusCode::CONFLICT,
-                axum::Json(json!({
-                    "code": "CONFIG_CONFLICT",
-                    "currentRevision": *revision,
-                    "request_id": request_id.0,
-                })),
-            )
-                .into_response();
-        }
+    let base_revision = parse_base_revision(&headers, &value);
+    let mut config_value = value;
+    if let Some(object) = config_value.as_object_mut() {
+        object.remove("baseRevision");
     }
-    let config = match validate_config_value(value.clone()) {
+    let config = match validate_config_value(config_value) {
         Ok(config) => config,
         Err(error) => {
             return (
@@ -445,52 +420,10 @@ pub async fn config_put(
                 .into_response();
         }
     };
-    let apply = match prepare_config_apply(&state, &config) {
-        Ok(apply) => apply,
-        Err(error) => {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                axum::Json(json!({
-                    "code": "INVALID_CONFIG",
-                    "error": error,
-                    "request_id": request_id.0,
-                })),
-            )
-                .into_response();
-        }
-    };
-    let raw = match serde_json::to_vec_pretty(&config) {
-        Ok(raw) => raw,
-        Err(_) => {
-            return simple_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "INTERNAL_ERROR",
-                &request_id.0,
-            );
-        }
-    };
-    if let Err(error) = save_config_atomic(&path, &raw) {
-        warn!(%error, "failed to save configuration");
-        return simple_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "CONFIG_SAVE_FAILED",
-            &request_id.0,
-        );
+    match commit_config(&state, config, base_revision, &request_id.0) {
+        Ok(payload) => axum::Json(payload).into_response(),
+        Err((status, payload)) => (status, axum::Json(payload)).into_response(),
     }
-    let restart_reason = apply.restart_reason();
-    let restart_required = restart_reason.is_some();
-    if !restart_required {
-        commit_config_apply(&state, apply);
-    }
-    *revision += 1;
-    axum::Json(json!({
-        "saved": true,
-        "applied": !restart_required,
-        "restartRequired": restart_required,
-        "restartReason": restart_reason,
-        "revision": *revision,
-    }))
-    .into_response()
 }
 
 pub async fn config_restore(
@@ -765,6 +698,80 @@ fn commit_config_apply(state: &AppState, apply: ConfigApply) {
     state.commit_runtime(apply.runtime);
 }
 
+pub(crate) fn commit_config(
+    state: &Arc<AppState>,
+    mut config: Config,
+    base_revision: Option<u64>,
+    request_id: &str,
+) -> Result<Value, (StatusCode, Value)> {
+    let Some(path) = state.config_path.clone() else {
+        return Err((
+            StatusCode::CONFLICT,
+            json!({"code": "CONFIG_PATH_REQUIRED", "request_id": request_id}),
+        ));
+    };
+    let mut revision = state
+        .config_guard
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if let Some(expected) = base_revision {
+        if expected != *revision {
+            return Err((
+                StatusCode::CONFLICT,
+                json!({
+                    "code": "CONFIG_CONFLICT",
+                    "currentRevision": *revision,
+                    "request_id": request_id,
+                }),
+            ));
+        }
+    }
+    config = validate_config_value(serde_json::to_value(&config).map_err(|_| {
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"code": "INVALID_CONFIG", "request_id": request_id}),
+        )
+    })?)
+    .map_err(|error| {
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"code": "INVALID_CONFIG", "error": error, "request_id": request_id}),
+        )
+    })?;
+    let apply = prepare_config_apply(state, &config).map_err(|error| {
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"code": "INVALID_CONFIG", "error": error, "request_id": request_id}),
+        )
+    })?;
+    let raw = serde_json::to_vec_pretty(&config).map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"code": "INTERNAL_ERROR", "request_id": request_id}),
+        )
+    })?;
+    if let Err(error) = save_config_atomic(&path, &raw) {
+        warn!(%error, "failed to save configuration");
+        return Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"code": "CONFIG_SAVE_FAILED", "request_id": request_id}),
+        ));
+    }
+    let restart_reason = apply.restart_reason();
+    let restart_required = restart_reason.is_some();
+    if !restart_required {
+        commit_config_apply(state, apply);
+    }
+    *revision += 1;
+    Ok(json!({
+        "saved": true,
+        "applied": !restart_required,
+        "restartRequired": restart_required,
+        "restartReason": restart_reason,
+        "revision": *revision,
+    }))
+}
+
 fn model_catalog(config: &Config) -> Vec<Value> {
     let mut models: BTreeMap<String, Value> = BTreeMap::new();
     for upstream in &config.upstreams {
@@ -847,7 +854,7 @@ fn model_catalog(config: &Config) -> Vec<Value> {
     models.into_values().collect()
 }
 
-async fn parse_admin_json(
+pub(crate) async fn parse_admin_json(
     headers: &HeaderMap,
     body: Body,
     max_bytes: usize,

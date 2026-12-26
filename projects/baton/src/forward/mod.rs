@@ -76,6 +76,10 @@ pub struct UpstreamTransport {
 }
 
 impl UpstreamTransport {
+    pub fn client(&self) -> &reqwest::Client {
+        &self.client
+    }
+
     pub fn build(config: &Config) -> Result<Self, String> {
         let mut builder = reqwest::Client::builder()
             .redirect(Policy::none())

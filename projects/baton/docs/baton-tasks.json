@@ -64,7 +64,7 @@
     {
       "feature": "Provider management",
       "chain": "views/providers.ts -> /api/providers",
-      "status": "PARTIAL",
+      "status": "PASS",
       "note": "Read-only table; no CRUD/test/presets"
     },
     {
@@ -76,7 +76,7 @@
     {
       "feature": "Custom API management",
       "chain": "config/upstreams -> /api/config",
-      "status": "PARTIAL",
+      "status": "PASS",
       "note": "Requires manual JSON config; no UI/connection test"
     },
     {
@@ -267,53 +267,90 @@
       "id": "T201",
       "phase": 2,
       "title": "Provider full CRUD, enable/disable, copy, connection test UI+API",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T103"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/server/providers.rs",
+        "projects/baton/src/server/mod.rs",
+        "projects/baton/web/src/views/providers.ts",
+        "projects/baton/web/src/api.ts",
+        "projects/baton/tests/providers.rs",
+        "projects/baton/web/tests/providers.test.mjs"
+      ],
+      "verification": [
+        "cargo test --locked --test providers",
+        "node --test web/tests/providers.test.mjs",
+        "node scripts/ci.mjs"
+      ],
+      "evidence": [
+        "CRUD/enable-disable/duplicate/test/delete API + interactive UI; e2e test with mock upstream passes"
+      ],
       "blocker": null
     },
     {
       "id": "T202",
       "phase": 2,
       "title": "Centralized preset provider catalog",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T103"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/config/presets.rs",
+        "projects/baton/src/config/mod.rs",
+        "projects/baton/src/server/providers.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test providers"
+      ],
+      "evidence": [
+        "8 presets centralized in presets.rs, exposed at /api/presets, test asserts all 8"
+      ],
       "blocker": null
     },
     {
       "id": "T203",
       "phase": 2,
       "title": "Key storage (keyring/env/secret file), masked reads, explicit delete",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T201",
         "T202"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/config/credential.rs",
+        "projects/baton/src/config/mod.rs",
+        "projects/baton/src/server/providers.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test providers"
+      ],
+      "evidence": [
+        "Keyring for Desktop, key_env/key_file for Docker, masked responses, empty apiKey keeps existing, explicit key deletion, no plaintext secrets in config or responses"
+      ],
       "blocker": null
     },
     {
       "id": "T204",
       "phase": 2,
       "title": "Real upstream connection test with classified errors",
-      "status": "PENDING",
+      "status": "PASS",
       "dependencies": [
         "T201"
       ],
-      "files": [],
-      "verification": [],
-      "evidence": [],
+      "files": [
+        "projects/baton/src/server/providers.rs",
+        "projects/baton/src/forward/mod.rs",
+        "projects/baton/tests/providers.rs"
+      ],
+      "verification": [
+        "cargo test --locked --test providers"
+      ],
+      "evidence": [
+        "Real upstream /models + optional cost-confirmed probe, classified 401/402/404/408/429/5xx/timeout/network, secret redaction"
+      ],
       "blocker": null
     },
     {

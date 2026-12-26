@@ -5,8 +5,11 @@ import type {
   ConfigSaveResult,
   ConfigStatus,
   ConfigValidationResult,
+  ConnectionTestResult,
   LogsResponse,
   MaskPreviewResult,
+  PresetProvider,
+  ProviderInfo,
   RouteDecision,
 } from "./types.js";
 
@@ -129,4 +132,64 @@ export async function restoreConfig(): Promise<ConfigSaveResult> {
 
 export async function restartGateway(): Promise<void> {
   await apiRequest<Record<string, never>>("/api/restart", { method: "POST" });
+}
+
+export async function fetchPresets(): Promise<PresetProvider[]> {
+  return (await apiRequest<{ presets: PresetProvider[] }>("/api/presets")).presets;
+}
+
+export async function fetchProviders(): Promise<ProviderInfo[]> {
+  return (await apiRequest<{ providers: ProviderInfo[] }>("/api/providers")).providers;
+}
+
+export async function createProvider(payload: Record<string, unknown>): Promise<ConfigSaveResult> {
+  return apiRequest<ConfigSaveResult>("/api/providers", { method: "POST", body: payload });
+}
+
+export async function updateProvider(
+  id: string,
+  payload: Record<string, unknown>,
+): Promise<ConfigSaveResult> {
+  return apiRequest<ConfigSaveResult>(`/api/providers/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export async function deleteProvider(id: string): Promise<ConfigSaveResult> {
+  return apiRequest<ConfigSaveResult>(`/api/providers/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function deleteProviderKey(id: string): Promise<ConfigSaveResult> {
+  return apiRequest<ConfigSaveResult>(`/api/providers/${encodeURIComponent(id)}/key`, {
+    method: "DELETE",
+  });
+}
+
+export async function duplicateProvider(
+  id: string,
+  newId: string,
+): Promise<ConfigSaveResult> {
+  return apiRequest<ConfigSaveResult>(`/api/providers/${encodeURIComponent(id)}/duplicate`, {
+    method: "POST",
+    body: { id: newId },
+  });
+}
+
+export async function testProviderDraft(
+  payload: Record<string, unknown>,
+): Promise<ConnectionTestResult> {
+  return apiRequest<ConnectionTestResult>("/api/providers/test", { method: "POST", body: payload });
+}
+
+export async function testProvider(
+  id: string,
+  payload: Record<string, unknown> = {},
+): Promise<ConnectionTestResult> {
+  return apiRequest<ConnectionTestResult>(`/api/providers/${encodeURIComponent(id)}/test`, {
+    method: "POST",
+    body: payload,
+  });
 }

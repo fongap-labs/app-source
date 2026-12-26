@@ -307,7 +307,7 @@ async fn run_server(
                 listener = Some(bound);
                 break;
             }
-            Err(error) if retry_bind && attempt < 14 => {
+            Err(_) if retry_bind && attempt < 14 => {
                 tokio::time::sleep(Duration::from_millis(300)).await;
             }
             Err(error) => {

@@ -4,6 +4,7 @@ pub mod auth;
 pub mod body;
 pub mod errors;
 pub mod gateway;
+pub mod providers;
 pub mod security;
 
 use crate::app::{AppState, RequestId};
@@ -15,7 +16,7 @@ use axum::extract::{DefaultBodyLimit, Extension, State};
 use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post, put};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
@@ -26,7 +27,16 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/usage", get(admin::usage_handler))
         .route("/logs", get(admin::logs_handler))
         .route("/models", get(admin::models_handler))
-        .route("/providers", get(admin::providers_handler))
+        .route("/providers", get(providers::providers_handler).post(providers::provider_create))
+        .route("/presets", get(providers::presets_handler))
+        .route("/providers/test", post(providers::provider_test))
+        .route(
+            "/providers/{id}",
+            put(providers::provider_update).delete(providers::provider_delete),
+        )
+        .route("/providers/{id}/key", delete(providers::provider_delete_key))
+        .route("/providers/{id}/duplicate", post(providers::provider_duplicate))
+        .route("/providers/{id}/test", post(providers::provider_test_saved))
         .route("/route-preview", post(admin::route_preview))
         .route("/mask-preview", post(admin::mask_preview))
         .route("/agent-config", post(admin::agent_config))

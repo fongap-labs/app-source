@@ -175,3 +175,31 @@ export interface ConfigValidationResult {
   valid: boolean;
   error?: { code: string; path: string; message: string };
 }
+
+export interface PresetProvider {
+  id: string;
+  name: string;
+  protocol: "openai" | "anthropic" | "gemini";
+  baseUrl: string;
+  models: string[];
+  defaultModel: string | null;
+  keyName: string;
+  docsUrl: string | null;
+}
+
+export interface ProviderInfo extends UpstreamHealth {
+  displayName: string;
+  hasKey: boolean;
+  keyRef: "keyring" | "file" | "env" | null;
+  defaultModel: string | null;
+}
+
+export interface ConnectionTestResult {
+  status: "ok" | "error" | "confirmation_required";
+  code: string;
+  message: string;
+  models: string[];
+  latency_ms: number;
+  cost_warning: boolean;
+  probe?: boolean;
+}

@@ -172,6 +172,7 @@ async fn gateway_authentication_is_separate_from_admin() {
     let mut config = base_config(&temp);
     config.upstreams.push(baton::config::UpstreamConfig {
         id: "primary".to_string(),
+        display_name: None,
         protocol: baton::config::Protocol::Openai,
         base_url: Some("http://127.0.0.1:9/v1".to_string()),
         models: vec!["m".to_string()],

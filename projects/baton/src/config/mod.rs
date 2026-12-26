@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub mod credential;
+pub mod presets;
 pub use credential::resolve_keyring_secret;
 pub use credential::{resolve_optional_secret, resolve_required_secret};
 
@@ -453,6 +454,8 @@ fn default_account_weight() -> u32 {
 #[serde(deny_unknown_fields)]
 pub struct UpstreamConfig {
     pub id: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
     pub protocol: Protocol,
     #[serde(default)]
     pub base_url: Option<String>,
@@ -739,6 +742,7 @@ impl Config {
                 };
                 config.upstreams.push(UpstreamConfig {
                     id,
+                    display_name: None,
                     protocol: Protocol::Openai,
                     base_url,
                     models,
