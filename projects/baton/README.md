@@ -4,7 +4,7 @@ Baton 是 `fongap-labs/app-source` 中的轻量、商业级个人及自托管 AI
 
 - 核心内核：Rust（Tokio + Axum + Reqwest + Rustls）
 - 控制台：TypeScript + CSS Design Tokens，编译后由 Rust 编译期内嵌，无独立 Node.js 生产服务
-- 品牌主色：`#2458CC`（唯一来源：`web/design/tokens.json`）
+- 品牌主色：`#005A9C`（唯一来源：`web/design/tokens.json`）
 - 界面语言：`zh-CN`、`en-US`
 - 版本：源码占位 `0.0.0`；发布版本由中央 Release 的 `requested_version` 通过 `--version` / `BATON_VERSION` 注入，不在源码固定
 - 许可证：MIT（见仓库根 `LICENSE`）
@@ -259,7 +259,7 @@ cargo clippy --locked --all-targets -- -D warnings
 
 - **Docker 真实运行验证**：当前开发机未安装 Docker，`build-docker.mjs` 只完成脚本级测试；需要在具备 Docker Buildx 的环境或中央 Release 构建链执行 OCI 构建与容器实跑验收。
 - **macOS 构建与签名/公证**：本地为 Windows，`desktop-macos-arm64` 需在 macOS runner 执行构建、验收及后续签名/公证；当前未取得签名凭据。
-- **ClashEdge UI 借鉴**：控制台采用 ClashEdge Clear Edge 风格的紧凑布局、线框图标、Segmented 控件、状态核心与 Design Tokens 分层思路，并按 Baton 品牌色 `#2458CC` 与零框架 TypeScript 架构落地；不引入 Tauri、Mihomo、VPN 或代理业务代码。
+- **ClashEdge UI 借鉴**：控制台采用 ClashEdge Clear Edge 风格的紧凑布局、线框图标、Segmented 控件、状态核心与 Design Tokens 分层思路，并按 Baton 品牌色 `#005A9C` 与零框架 TypeScript 架构落地；不引入 Tauri、Mihomo、VPN 或代理业务代码。
 - **中央公共 CI Rust 工具链**：中央 CI 已固定 `AW_RUST_VERSION=1.100.1`（`policies/dependency-versions.json` 的 `tool:rust`），Baton 的 Linux 中央 CI 已实际编译并运行 `cargo test --locked --all-targets`；Baton 发布的 `setup_rust: true` 与中央工具链一致。
 - **系统凭据库**：已通过 `keyring` 接入 Windows Credential Manager、macOS Keychain 与 Linux Secret Service 后端；Windows 管理令牌、网关密钥与上游凭据三条链路已用真实 Credential Manager 验证（错误环境变量值被拒绝），macOS/Linux 后端仍待在对应平台实机验证。
 - **Desktop 平台化能力**：已实现并验证同数据目录单实例文件锁（重复启动退出码 73）、用户主动启用的跨平台开机启动入口、随归档分发的安装/卸载脚本、更新器（校验暂存/事务替换/回滚与崩溃恢复/远程签名策略）、本地网页图形安装向导和跨平台系统托盘（Windows 实机启动；Linux 编译通过；macOS/Linux 实机交互待验证）；代码签名、公证与正式发布仍需外部凭据和中央发布门禁。
