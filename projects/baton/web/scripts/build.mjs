@@ -17,8 +17,8 @@ if (/#[0-9a-fA-F]{3,8}\b/.test(styles)) {
   process.exit(65);
 }
 
-if (tokens.brand?.primary?.toUpperCase() !== "#2458CC") {
-  console.error("Brand primary token must remain #2458CC.");
+if (tokens.brand?.primary?.toUpperCase() !== "#005A9C") {
+  console.error("Brand primary token must remain #005A9C.");
   process.exit(65);
 }
 if (tokens.color.light?.brand?.toUpperCase() !== tokens.brand.primary.toUpperCase()) {
@@ -125,7 +125,7 @@ function renderIcon(logo) {
   const encodedLogo = logo.toString("base64");
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="baton-icon-title">
   <title id="baton-icon-title">Baton</title>
-  <desc>Official Baton logo #2458CC</desc>
+  <desc>Official Baton logo #005A9C</desc>
   <image width="512" height="512" href="data:image/png;base64,${encodedLogo}"/>
 </svg>
 `;

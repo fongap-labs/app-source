@@ -428,7 +428,7 @@ async fn static_console_is_served_with_csp_and_agent_config_uses_loopback() {
         .expect("css");
     assert_eq!(css.status(), 200);
     let css_text = css.text().await.expect("css text");
-    assert!(css_text.contains("#2458CC"));
+    assert!(css_text.contains("#005A9C"));
     let icon = http
         .get(format!("{}/icon.svg", app.base))
         .send()
@@ -436,7 +436,7 @@ async fn static_console_is_served_with_csp_and_agent_config_uses_loopback() {
         .expect("icon");
     assert_eq!(icon.status(), 200);
     let icon_text = icon.text().await.expect("icon text");
-    assert!(icon_text.contains("#2458CC"));
+    assert!(icon_text.contains("#005A9C"));
 
     let agent = http
         .post(format!("{}/api/agent-config", app.base))

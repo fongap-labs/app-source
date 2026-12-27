@@ -24,10 +24,10 @@
 - UI 源码在三种桌面客户端与 Docker 间共享。桌面客户端使用启动时生成的短期内存能力令牌直接进入主界面；HTTP 根页面没有令牌时拒绝响应，浏览器登录端点关闭，管理写操作仍要求 CSRF 标记。Docker 构建保留浏览器登录与现有会话流程。
 - WebView 导航限定在当前 Baton 回环服务来源，外部新窗口默认不创建；Docker 管理 API 继续使用同源会话与现有 CSRF 校验。
 - 原生窗口初始尺寸及最小尺寸来自 Design Tokens，避免与控制台设计变量分叉。
-- 单一视觉权威：`web/design/tokens.json`（品牌主色 `#2458CC`、浅色/深色语义色、字体、字号、间距、圆角、边框、布局断点、动效时长、阴影）。
+- 单一视觉权威：`web/design/tokens.json`（品牌主色 `#005A9C`、浅色/深色语义色、字体、字号、间距、圆角、边框、布局断点、动效时长、阴影）。
 - 构建脚本 `web/scripts/build.mjs`：从 Tokens 生成 CSS 变量与图标 SVG；拒绝 `styles.css` 中的字面量颜色；执行浅色/深色关键对比度校验（≥4.5:1）；编译 TS 到 `web/dist`；由 Rust `build.rs` 生成资源表并以 `include_bytes!` 内嵌。
 - 依赖：TypeScript `7.0.2` 仅作为构建/类型检查开发依赖，生产包无 Node.js/前端服务运行时。
-- ClashEdge 设计借鉴：参考 `akaspyrean/clashedge@52f30f8d421f09c848258a79fdfa9bda242145bc` 的 Clear Edge 设计体系，在零框架 TypeScript 架构中适配紧凑侧栏、线框图标、圆角/中性色 Token、状态核心环、Segmented 控件与延迟 Sparkline；品牌色保持 `#2458CC`，不引入 Tauri、Mihomo、VPN 或代理业务。
+- ClashEdge 设计借鉴：参考 `akaspyrean/clashedge@52f30f8d421f09c848258a79fdfa9bda242145bc` 的 Clear Edge 设计体系，在零框架 TypeScript 架构中适配紧凑侧栏、线框图标、圆角/中性色 Token、状态核心环、Segmented 控件与延迟 Sparkline；品牌色保持 `#005A9C`，不引入 Tauri、Mihomo、VPN 或代理业务。
 
 ## 交互与无障碍
 

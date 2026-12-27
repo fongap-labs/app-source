@@ -205,11 +205,11 @@ async function checkServer(launcherPath, workingDirectory, version) {
 
     const stylesheet = await fetch(`${base}/app.css`);
     assert.equal(stylesheet.status, 200);
-    assert.ok((await stylesheet.text()).includes("--baton-brand-primary: #2458CC"));
+    assert.ok((await stylesheet.text()).includes("--baton-brand-primary: #005A9C"));
 
     const icon = await fetch(`${base}/icon.svg`);
     assert.equal(icon.status, 200);
-    assert.ok((await icon.text()).includes("#2458CC"));
+    assert.ok((await icon.text()).includes("#005A9C"));
 
     const unauth = await fetch(`${base}/api/state`);
     assert.equal(unauth.status, 401, "Admin state must require authentication.");
