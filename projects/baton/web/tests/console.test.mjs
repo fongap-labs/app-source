@@ -69,10 +69,15 @@ test("built console uses token-driven Baton brand and avoids old stack reference
   const html = readFileSync(join(dist, "index.html"), "utf8");
   assert.ok(html.includes('type="module" src="/app.js?client_token=__BATON_CLIENT_TOKEN__"'));
   assert.ok(html.includes('href="/app.css"'));
+  assert.ok(html.includes('href="/logo.png" type="image/png"'));
   assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html));
   assert.ok(!/tauri|mihomo|electron/i.test(html));
   const icon = readFileSync(join(dist, "icon.svg"), "utf8");
   assert.ok(icon.includes("#2458CC"));
+  assert.deepEqual(
+    readFileSync(join(dist, "logo.png")),
+    readFileSync(join(webRoot, "..", "assets", "branding", "logo-512.png")),
+  );
   const jsFiles = readdirSync(dist).filter((name) => name.endsWith(".js"));
   assert.ok(jsFiles.length >= 6);
   for (const file of jsFiles) {

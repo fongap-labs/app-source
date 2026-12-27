@@ -42,10 +42,10 @@
 ## 验证证据
 
 - `npm --prefix web run typecheck`：通过。
-- `node web/scripts/build.mjs`：生成 TypeScript 模块、`app.css`、`icon.svg`、`index.html`；对比度检查通过。
+- `node web/scripts/build.mjs`：生成 TypeScript 模块、`app.css`、`icon.svg`、`logo.png`、`index.html`；对比度检查通过。
 - `node --test web/tests/*.test.mjs`：10 个测试通过（键集/占位符、主题、格式化、品牌 Token、禁止旧运行时、归档与 Docker/Desktop 脚本、发布清单、Dockerfile 约束）。
 - 真实浏览器（Edge/Chromium headless 与 OpenCode 浏览器）：登录 → 概览 → 隐私脱敏预览 → 路由预览 → 接入配置生成 → 设置主题/语言切换全部成功；新会话无控制台错误；截图保存在本地构建目录 `target/ui-*.png`（构建产物不入库）。
-- 品牌色：`app.css`、内嵌 `icon.svg` 与登录/主界面使用 `#2458CC`。
+- 品牌标识：控制台与网页图标使用 `assets/branding/logo-512.png` 原图；Windows 应用图标 `assets/baton.ico` 使用附件提供的 256/48/32 PNG 尺寸。
 
 ## 未在本机完成的验收项
 

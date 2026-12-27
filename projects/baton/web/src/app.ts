@@ -220,7 +220,7 @@ class ConsoleApp {
     const sidebar = el("aside", "sidebar");
     const brand = el("button", "brand-button", undefined, { type: "button", "aria-label": t("app.name") });
     brand.append(
-      el("img", "brand-logo", undefined, { src: "/icon.svg", alt: "", width: "32", height: "32" }),
+      el("img", "brand-logo", undefined, { src: "/logo.png", alt: "", width: "32", height: "32" }),
       el("span", "brand-copy", [
         el("strong", "brand-name", t("app.name")),
         el("span", "brand-tagline", t("app.tagline")),
