@@ -126,6 +126,7 @@ fn collect_assets(
             Some("js") => "text/javascript; charset=utf-8",
             Some("css") => "text/css; charset=utf-8",
             Some("svg") => "image/svg+xml",
+            Some("png") => "image/png",
             Some("json") => "application/json; charset=utf-8",
             Some("woff2") => "font/woff2",
             Some("html") => "text/html; charset=utf-8",

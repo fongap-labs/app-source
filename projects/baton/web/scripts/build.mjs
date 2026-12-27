@@ -10,6 +10,7 @@ const styles = readFileSync(join(webRoot, "src", "styles.css"), "utf8")
   .replaceAll("__baton-mobile__", tokens.layout.mobile)
   .replaceAll("__baton-compact__", tokens.layout.compact);
 const indexTemplate = readFileSync(join(webRoot, "src", "index.html"), "utf8");
+const logo = readFileSync(join(webRoot, "..", "assets", "branding", "logo-512.png"));
 
 if (/#[0-9a-fA-F]{3,8}\b/.test(styles)) {
   console.error("web/src/styles.css must use design tokens instead of literal colors.");
@@ -39,7 +40,8 @@ mkdirSync(dist, { recursive: true });
 
 const css = renderTokens(tokens) + "\n" + styles;
 writeFileSync(join(dist, "app.css"), css, "utf8");
-writeFileSync(join(dist, "icon.svg"), renderIcon(tokens.brand.primary, tokens.color.light.onBrand), "utf8");
+writeFileSync(join(dist, "logo.png"), logo);
+writeFileSync(join(dist, "icon.svg"), renderIcon(logo), "utf8");
 writeFileSync(join(dist, "index.html"), indexTemplate, "utf8");
 
 const tscPath = join(webRoot, "node_modules", "typescript", "bin", "tsc");
@@ -54,7 +56,7 @@ if (result.error) {
 if (result.status !== 0) {
   process.exit(result.status ?? 65);
 }
-for (const file of ["app.js", "app.css", "index.html", "icon.svg"]) {
+for (const file of ["app.js", "app.css", "index.html", "icon.svg", "logo.png"]) {
   if (!existsSync(join(dist, file))) {
     console.error(`Web build is missing dist/${file}.`);
     process.exit(65);
@@ -119,16 +121,12 @@ function kebab(value) {
   return value.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 }
 
-function renderIcon(color, stroke) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-labelledby="baton-icon-title">
+function renderIcon(logo) {
+  const encodedLogo = logo.toString("base64");
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="baton-icon-title">
   <title id="baton-icon-title">Baton</title>
-  <rect width="1024" height="1024" rx="232" fill="${color}"/>
-  <g fill="none" stroke="${stroke}" stroke-width="64" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M512 856 L506 598"/>
-    <path d="M464 600 L208 328"/>
-    <path d="M550 592 L816 322"/>
-    <path d="M492 588 C486 462 508 312 606 182"/>
-  </g>
+  <desc>Official Baton logo #2458CC</desc>
+  <image width="512" height="512" href="data:image/png;base64,${encodedLogo}"/>
 </svg>
 `;
 }
