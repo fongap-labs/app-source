@@ -85,3 +85,37 @@ test("built console uses token-driven Baton brand and avoids old stack reference
     assert.ok(!/tauri|mihomo|electron/i.test(content), `${file} should not reference excluded runtimes`);
   }
 });
+
+test("all application icon formats use the same Baton brand assets", () => {
+  const assets = join(webRoot, "..", "assets");
+  const png = (size) => readFileSync(join(assets, "branding", `logo-${size}.png`));
+  const signature = Buffer.from("89504e470d0a1a0a", "hex");
+  for (const size of [32, 48, 256, 512]) {
+    const image = png(size);
+    assert.deepEqual(image.subarray(0, 8), signature);
+    assert.equal(image.readUInt32BE(16), size);
+    assert.equal(image.readUInt32BE(20), size);
+  }
+  const sourceSvg = readFileSync(join(assets, "icon.svg"), "utf8");
+  const builtSvg = readFileSync(join(dist, "icon.svg"), "utf8");
+  assert.equal(builtSvg, sourceSvg);
+  const embedded = sourceSvg.match(/href="data:image\/png;base64,([^"]+)"/)?.[1];
+  assert.ok(embedded);
+  assert.deepEqual(Buffer.from(embedded, "base64"), png(512));
+
+  const ico = readFileSync(join(assets, "baton.ico"));
+  assert.equal(ico.readUInt16LE(0), 0);
+  assert.equal(ico.readUInt16LE(2), 1);
+  assert.equal(ico.readUInt16LE(4), 3);
+  const sizes = [];
+  for (let i = 0; i < 3; i++) {
+    const offset = 6 + 16 * i;
+    const size = ico[offset] || 256;
+    assert.equal(ico[offset + 1] || 256, size);
+    const length = ico.readUInt32LE(offset + 8);
+    const start = ico.readUInt32LE(offset + 12);
+    assert.deepEqual(ico.subarray(start, start + length), png(size));
+    sizes.push(size);
+  }
+  assert.deepEqual(sizes.sort((a, b) => a - b), [32, 48, 256]);
+});
