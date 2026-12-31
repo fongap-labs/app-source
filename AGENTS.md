@@ -1,16 +1,16 @@
-# 智能体指南
+# Agent Guide
 
-app-source 是多产品开源应用源码仓库，产品统一位于 `projects/`，由 Action Worker 提供中央治理（构建、测试、打包、发布）。
-产品目录仅放真实源码与发布清单，禁止占位产品、产品注册表与重复的中央能力。
-修改受保护分支请走 PR；验证后如实报告，禁止泄露凭据。
+app-source is the multi-product open-source application source repository. All products live under `projects/` and receive central governance (build, test, packaging, release) from Action Worker. Follow the central rules in [Action Worker AGENTS.md](https://github.com/fongap-labs/action-worker/blob/main/AGENTS.md); central rules and machine-executable policy win on conflict.
 
-## 协作规则
+Product directories contain only real source and release manifests; placeholder products, product registries and duplicated central capabilities are forbidden. Use PRs for protected branches; report verification honestly and never leak credentials.
 
-- 按任务要求做到位即可，不要自行增加额外流程或检查门禁。
-- 解释“当初为什么这么设计”时，必须查 git commit / PR 历史记录；查不到就直说不知道，不要瞎猜。
-- 提交 PR 描述保持简短（不超过 40 行），按 Why / What changed / Scope / Tradeoffs / Blast Radius / Verification 组织；日志和长表格放链接，不要直接粘贴。
+## Architecture and Languages
 
-## 架构与语言
+- Target stack is **Rust + TypeScript** (strict): TypeScript / Node.js for UI, orchestration, API/gateway, MCP, plugins and cross-platform engineering/CI scripts; Rust for performance-sensitive paths, low-level system capabilities, security cores and zero-runtime-dependency cross-platform single-file tools.
+- Additions are strictly controlled; legacy code migrates incrementally with zero breakage and no performance regression. Do not add a third language without clear benefit or rewrite simple glue in Rust. Public scripts use Node built-ins and Web standards; OS-specific implementations are confined to thin adapters; legacy JS/TS and OS-specific scripts migrate incrementally.
 
-- 目标双栈为 **Rust + TypeScript**（strict）：TypeScript / Node.js 用于 UI、业务编排、API/网关、MCP、插件与跨平台工程/CI 脚本；Rust 用于性能敏感路径、底层系统能力、安全核心与零运行时依赖的跨平台单文件组件。
-- 新增严控、存量渐进、零破坏、性能不降、少专用、跨平台复用；禁止无明确收益引入第三门语言或将简单胶水强行改为 Rust；公共脚本优先 Node 内置与 Web 标准 API，OS 专用实现收口到薄适配层；存量 JS/TS 混杂与非 Rust/TS 脚本按清单渐进收敛。
+## Collaboration Rules
+
+- Work to the task's requirements without adding extra gates or processes.
+- When explaining design intent, inspect git commit / PR history; state clearly when the history does not say.
+- Keep PR descriptions at most 40 lines using Why / What changed / Scope / Tradeoffs / Blast Radius / Verification; put logs and long tables behind links.
